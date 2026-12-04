@@ -27,6 +27,7 @@ import {
   MessageSquare,
   Monitor,
   Palette,
+  Receipt,
   Scale,
   Server,
   ShieldCheck,
@@ -40,8 +41,7 @@ import {
   X,
 } from 'lucide-react';
 
-type HubChannelTab = 'whatsapp' | 'instagram';
-type BillingCycle = 'MONTHLY' | 'YEARLY';
+type HubChannelTab = 'whatsapp' | 'instagram' | 'fiscal' | 'saas';
 
 export default function Home() {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -49,7 +49,6 @@ export default function Home() {
   const [heroChannel, setHeroChannel] = useState<HubChannelTab>('whatsapp');
   const [activeTemplateId, setActiveTemplateId] = useState<string>('medico');
   const [templateViewport, setTemplateViewport] = useState<'desktop' | 'mobile'>('desktop');
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>('MONTHLY');
   const [activeN8nTab, setActiveN8nTab] = useState(0);
 
   const [formData, setFormData] = useState({
@@ -276,49 +275,130 @@ export default function Home() {
     },
   ];
 
-  const hubPlans = [
+  const heroModuleDetails: Record<
+    HubChannelTab,
+    {
+      specs: { label: string; value: string }[];
+      headline: string;
+      badgeLabel: string;
+      bullets: string[];
+      accentText: string;
+    }
+  > = {
+    whatsapp: {
+      specs: [
+        { label: 'Conexão oficial', value: 'Embedded Signup + Coexistência' },
+        { label: 'Envio & Mídia', value: 'Texto, imagens, áudios e PDFs' },
+        { label: 'Planos', value: 'A partir de R$ 20/mês (3 projetos)' },
+      ],
+      headline: 'O que oferece para sua operação:',
+      badgeLabel: 'WhatsApp Cloud',
+      bullets: [
+        'Conecte seu número oficial em segundos mantendo o WhatsApp no celular',
+        'Dispare mensagens, PDFs, DANFEs e templates aprovados pela Meta',
+        'Receba mensagens e confirmações de leitura em tempo real via Webhook',
+      ],
+      accentText: 'text-emerald-400',
+    },
+    instagram: {
+      specs: [
+        { label: 'Conexão oficial', value: 'Login Unificado Meta Business' },
+        { label: 'Interações', value: 'Direct (DM), comentários e Reels' },
+        { label: 'Planos', value: 'A partir de R$ 20/mês (3 projetos)' },
+      ],
+      headline: 'O que oferece para sua operação:',
+      badgeLabel: 'Instagram API',
+      bullets: [
+        'Automatize respostas no Direct (DM) e em comentários de posts e Reels',
+        'Conecte contas Business e Creator com segurança, sem passar senhas',
+        'Consulte Insights e receba eventos da conta em tempo real no seu sistema',
+      ],
+      accentText: 'text-fuchsia-400',
+    },
+    fiscal: {
+      specs: [
+        { label: 'Documentos', value: 'NF-e (55), NFC-e (65) & NFS-e' },
+        { label: 'Conformidade', value: 'Padrão Nacional + IBS/CBS' },
+        { label: 'Planos', value: 'A partir de R$ 49/mês (300 notas)' },
+      ],
+      headline: 'O que oferece para sua operação:',
+      badgeLabel: 'Motor .NET 8',
+      bullets: [
+        'Emita com JSON simples e gere DANFE A4, cupom 80mm e DANFSe PDF',
+        'Certificado A1 em Cofre AES-256 + guarda legal de XMLs por 5 anos',
+        'Seu caixa nunca para: excedentes sob demanda sem bloqueio de emissão',
+      ],
+      accentText: 'text-amber-400',
+    },
+    saas: {
+      specs: [
+        { label: 'Arquitetura', value: '1 API Key Master + 1 Webhook único' },
+        { label: 'Escala', value: 'Tenants sob demanda + Tenant ID' },
+        { label: 'Stacks SaaS', value: 'A partir de R$ 79/mês' },
+      ],
+      headline: 'Condições especiais para SaaS e multi-clientes:',
+      badgeLabel: 'Stacks Multi-Tenant',
+      bullets: [
+        'Um app e vários clientes conectados sem precisar pagar por cada usuário',
+        'CNPJs ilimitados nas Stacks Fiscais — sem taxa por empresa cadastrada',
+        'Combine WhatsApp, Instagram e Fiscal no mesmo tenant para cada cliente',
+      ],
+      accentText: 'text-violet-400',
+    },
+  };
+
+  const activeHeroModule = heroModuleDetails[heroChannel];
+
+  const hubModules = [
     {
       id: 'whatsapp',
-      name: 'WhatsApp Cloud',
-      monthly: 20,
-      yearly: 16,
-      projects: 3,
-      extraMonthly: 10,
-      extraYearly: 8,
-      features: [
-        'Embedded Signup oficial no seu domínio',
-        'Envio de texto, mídia e templates via API Key',
-        'Webhook assinado (HMAC-SHA256) em tempo real',
+      tag: 'META CLOUD API',
+      title: 'WhatsApp Cloud & Coexistência',
+      accentText: 'text-emerald-400',
+      accentBorder: 'border-emerald-500/30',
+      accentBg: 'bg-emerald-500/10',
+      icon: MessageSquare,
+      description:
+        'Conecte o número oficial do cliente em segundos via Embedded Signup sem compartilhar senhas e opere texto, mídia e templates.',
+      highlights: [
+        'Embedded Signup oficial no seu domínio via Login JWT',
+        'Envio de texto, imagens, áudios, PDFs (até 5 MB direto ou URL)',
+        'Modo Coexistência + disparo de templates aprovados pela Meta',
+        'Status de entrega e leitura em tempo real via Webhook HMAC-SHA256',
       ],
     },
     {
       id: 'instagram',
-      name: 'Instagram API',
-      monthly: 20,
-      yearly: 16,
-      projects: 3,
-      extraMonthly: 10,
-      extraYearly: 8,
-      features: [
-        'Login Unificado oficial para contas Business',
-        'Direct (DM), resposta a comentários e Reels',
-        'Consulta de Insights e Webhook de eventos',
+      tag: 'INSTAGRAM GRAPH API',
+      title: 'Instagram DM, Comentários & Reels',
+      accentText: 'text-fuchsia-400',
+      accentBorder: 'border-fuchsia-500/30',
+      accentBg: 'bg-fuchsia-500/10',
+      icon: Instagram,
+      description:
+        'Centralize contas profissionais Business e Creator com automação oficial de Direct, interações em posts e métricas de desempenho.',
+      highlights: [
+        'Login Unificado oficial para contas Instagram Business',
+        'Envio e recebimento de Direct (DM) integrado ao seu sistema',
+        'Resposta automática a comentários em publicações e Reels',
+        'Consulta de Insights e eventos encaminhados via Webhook',
       ],
     },
     {
-      id: 'omnichannel',
-      name: 'Omnichannel (Ambos)',
-      badge: 'Mais completo',
-      monthly: 35,
-      yearly: 28,
-      projects: 5,
-      extraMonthly: 10,
-      extraYearly: 8,
-      highlight: true,
-      features: [
-        'WhatsApp Cloud API + Instagram API integrados',
-        'Até 5 projetos independentes inclusos',
-        'Painel multi-projetos para agências e SaaS',
+      id: 'fiscal',
+      tag: 'MOTOR .NET 8 • IBS/CBS',
+      title: 'API Fiscal (NF-e, NFC-e & NFS-e)',
+      accentText: 'text-amber-400',
+      accentBorder: 'border-amber-500/30',
+      accentBg: 'bg-amber-500/10',
+      icon: Receipt,
+      description:
+        'Envie JSON simples e deixe assinatura XMLDSig, comunicação com SEFAZ/Sefin Nacional, geração de PDFs e guarda de XMLs conosco.',
+      highlights: [
+        'NF-e (55), NFC-e (65), NFS-e Padrão Nacional + WebISS',
+        'Pronto para Reforma Tributária (IBS/CBS e cClassTrib)',
+        'Cofre AES-256-GCM para Certificado A1 + guarda XML por 5 anos',
+        'DANFE A4, DANFCE 80mm (QR Code), DANFSe PDF e Distribuição DF-e',
       ],
     },
   ];
@@ -360,7 +440,7 @@ export default function Home() {
               onClick={() => scrollToSection('hub')}
               className="hover:text-white transition-colors cursor-pointer"
             >
-              Hub WhatsApp &amp; Instagram
+              Hub Unificado
             </button>
             <button
               type="button"
@@ -376,6 +456,12 @@ export default function Home() {
             >
               Automação n8n
             </button>
+            <Link
+              href="/precos"
+              className="text-zinc-200 hover:text-white font-semibold transition-colors"
+            >
+              Preços
+            </Link>
             <button
               type="button"
               onClick={() => scrollToSection('contato')}
@@ -434,8 +520,15 @@ export default function Home() {
                 onClick={() => scrollToSection('hub')}
                 className="text-left py-1 hover:text-white"
               >
-                Hub WhatsApp &amp; Instagram
+                Hub Unificado (WhatsApp, IG &amp; Fiscal)
               </button>
+              <Link
+                href="/precos"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-left py-1 text-blue-400 hover:text-blue-300 font-semibold"
+              >
+                Preços &amp; Combos
+              </Link>
               <button
                 type="button"
                 onClick={() => scrollToSection('automacao')}
@@ -476,15 +569,15 @@ export default function Home() {
             <div className="lg:col-span-7 space-y-7">
               <div className="inline-flex items-center gap-2 text-xs font-mono text-zinc-400">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span>Engenharia Web • SaaS • Meta Cloud Bridge</span>
+                <span>Engenharia Web • SaaS • Meta Cloud Bridge • API Fiscal</span>
               </div>
 
               <h1 className="text-4xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-[-0.03em] text-white leading-[1.08]">
-                Sistemas sob medida e infraestrutura oficial para WhatsApp &amp; Instagram.
+                Sistemas sob medida, infraestrutura Meta e API Fiscal unificada.
               </h1>
 
               <p className="text-base sm:text-lg text-zinc-400 max-w-xl leading-relaxed">
-                Projetamos sites de alta conversão, plataformas SaaS completas e uma ponte oficial (Bridge API) para você ou sua agência conectar clientes à Meta sem burocracia.
+                Projetamos plataformas SaaS completas e um Hub oficial (Bridge API) para conectar WhatsApp, Instagram e emissão de NF-e, NFC-e e NFS-e Padrão Nacional (IBS/CBS) no mesmo painel.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -496,20 +589,20 @@ export default function Home() {
                   <span>Negociar Projeto</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
+                <Link
+                  href="/precos"
+                  className="px-6 py-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 text-sm font-semibold transition-all duration-150 active:scale-[0.98] inline-flex items-center gap-1.5"
+                >
+                  <span>Ver Planos &amp; Combos</span>
+                </Link>
                 <button
                   type="button"
                   onClick={() => scrollToSection('portfolio')}
-                  className="px-6 py-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 text-sm font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                  className="px-4 py-3.5 text-sm font-semibold text-zinc-400 hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  Ver Portfólio
-                </button>
-                <Link
-                  href="/app"
-                  className="px-4 py-3.5 text-sm font-semibold text-zinc-400 hover:text-white transition-colors inline-flex items-center gap-1.5"
-                >
-                  <span>Testar Hub WhatsApp/IG</span>
+                  <span>Ver Portfólio</span>
                   <ArrowUpRight className="w-4 h-4" />
-                </Link>
+                </button>
               </div>
 
               {/* Métricas / Credenciais reais e diretas */}
@@ -519,12 +612,12 @@ export default function Home() {
                   <div className="text-xs text-zinc-500 mt-0.5">API Oficial Meta</div>
                 </div>
                 <div>
-                  <div className="text-lg font-bold text-white font-mono tabular-nums">R$ 20</div>
-                  <div className="text-xs text-zinc-500 mt-0.5">Hub a partir de /mês</div>
+                  <div className="text-lg font-bold text-white font-mono tabular-nums">IBS/CBS</div>
+                  <div className="text-xs text-zinc-500 mt-0.5">NF-e, NFC-e &amp; NFS-e</div>
                 </div>
                 <div>
-                  <div className="text-lg font-bold text-white font-mono tabular-nums">n8n + IA</div>
-                  <div className="text-xs text-zinc-500 mt-0.5">Automação dedicada</div>
+                  <div className="text-lg font-bold text-white font-mono tabular-nums">R$ 20</div>
+                  <div className="text-xs text-zinc-500 mt-0.5">Planos a partir de /mês</div>
                 </div>
               </div>
             </div>
@@ -533,82 +626,106 @@ export default function Home() {
             <div className="lg:col-span-5">
               <div className="rounded-2xl bg-zinc-900/70 border border-zinc-800 overflow-hidden">
                 <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2 bg-zinc-900">
-                  <div className="flex items-center gap-1.5 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
+                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
                     <button
                       type="button"
                       onClick={() => setHeroChannel('whatsapp')}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                         heroChannel === 'whatsapp'
-                          ? 'bg-zinc-800 text-white'
+                          ? 'bg-zinc-800 text-emerald-300'
                           : 'text-zinc-500 hover:text-zinc-300'
                       }`}
                     >
-                      WhatsApp API
+                      WhatsApp
                     </button>
                     <button
                       type="button"
                       onClick={() => setHeroChannel('instagram')}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                         heroChannel === 'instagram'
-                          ? 'bg-zinc-800 text-white'
+                          ? 'bg-zinc-800 text-fuchsia-300'
                           : 'text-zinc-500 hover:text-zinc-300'
                       }`}
                     >
-                      Instagram API
+                      Instagram
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroChannel('fiscal')}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        heroChannel === 'fiscal'
+                          ? 'bg-zinc-800 text-amber-300'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      API Fiscal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroChannel('saas')}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        heroChannel === 'saas'
+                          ? 'bg-zinc-800 text-violet-300'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      SaaS
                     </button>
                   </div>
-                  <span className="text-[11px] font-mono text-emerald-400">api.automatas.tech</span>
+                  <span className="hidden sm:inline text-[11px] font-mono text-emerald-400">
+                    api.automatas.tech
+                  </span>
                 </div>
 
                 <div className="p-5 space-y-4">
                   <div className="space-y-2 text-xs">
-                    <div className="flex items-center justify-between text-zinc-400">
-                      <span>1. Onboarding Cliente</span>
-                      <span className="font-mono text-zinc-300">JWT + Embedded Signup</span>
-                    </div>
-                    <div className="flex items-center justify-between text-zinc-400">
-                      <span>2. Envio pelo seu Sistema</span>
-                      <span className="font-mono text-zinc-300">x-api-key: aut_live_...</span>
-                    </div>
-                    <div className="flex items-center justify-between text-zinc-400">
-                      <span>3. Retorno em Tempo Real</span>
-                      <span className="font-mono text-zinc-300">Webhook HMAC-SHA256</span>
-                    </div>
+                    {activeHeroModule.specs.map((spec) => (
+                      <div key={spec.label} className="flex items-center justify-between gap-3 text-zinc-400">
+                        <span>{spec.label}</span>
+                        <span className="font-mono text-[11px] text-zinc-200 text-right">
+                          {spec.value}
+                        </span>
+                      </div>
+                    ))}
                   </div>
 
-                  <pre className="p-4 rounded-xl bg-zinc-950 border border-zinc-800/90 text-[11px] font-mono text-zinc-300 overflow-x-auto leading-relaxed">
-                    {heroChannel === 'whatsapp'
-                      ? `POST /api/hub/messages/media
-x-api-key: aut_live_9f3a...
+                  <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800/90 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white">
+                        {activeHeroModule.headline}
+                      </span>
+                      <span
+                        className={`text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 shrink-0 ${activeHeroModule.accentText}`}
+                      >
+                        {activeHeroModule.badgeLabel}
+                      </span>
+                    </div>
 
-{
-  "to": "5511999999999",
-  "type": "document",
-  "mediaUrl": "https://.../proposta.pdf",
-  "filename": "proposta-comercial.pdf"
-}`
-                      : `POST /api/hub/instagram/dm
-x-api-key: aut_live_9f3a...
-
-{
-  "recipientId": "IGSID_DO_CLIENTE",
-  "text": "Olá! Recebemos seu comentário."
-}`}
-                  </pre>
+                    <ul className="space-y-2 text-xs text-zinc-300 leading-relaxed">
+                      {activeHeroModule.bullets.map((bullet) => (
+                        <li key={bullet} className="flex items-start gap-2">
+                          <CheckCircle2
+                            className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${activeHeroModule.accentText}`}
+                          />
+                          <span>{bullet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
 
                   <div className="flex items-center justify-between pt-1 text-xs">
                     <Link
-                      href="/guia"
+                      href="/precos"
                       className="text-blue-400 hover:text-blue-300 font-medium inline-flex items-center gap-1"
                     >
-                      <span>Ler documentação completa</span>
+                      <span>Ver planos, combos e Stacks</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                     <Link
-                      href="/app"
-                      className="text-zinc-300 hover:text-white font-mono text-[11px]"
+                      href="/guia"
+                      className="text-zinc-400 hover:text-white font-mono text-[11px]"
                     >
-                      Abrir painel →
+                      Docs API →
                     </Link>
                   </div>
                 </div>
@@ -802,165 +919,159 @@ x-api-key: aut_live_9f3a...
         </div>
       </section>
 
-      {/* Seção 2: Hub Oficial WhatsApp & Instagram (Bridge API) */}
+      {/* Seção 2: Automatas Hub Unificado (WhatsApp + Instagram + API Fiscal) */}
       <section id="hub" className="py-24 border-b border-zinc-900">
         <div className="max-w-6xl mx-auto px-6 space-y-12">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-2">
-              <div className="text-xs font-mono uppercase tracking-wider text-emerald-400">
-                Automatas Omnichannel Hub
+              <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-blue-400">
+                <Layers className="w-3.5 h-3.5" />
+                <span>Automatas Hub • WhatsApp, Instagram &amp; API Fiscal</span>
               </div>
               <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-white">
-                Use nosso sistema oficial de WhatsApp &amp; Instagram
+                Três módulos críticos operando no mesmo painel e na mesma API
               </h2>
               <p className="text-zinc-400 text-sm md:text-base leading-relaxed">
-                Conecte o número do seu cliente ou conta Instagram em segundos via Embedded Signup oficial da Meta, envie texto e mídias pela nossa API Key e receba tudo em tempo real no seu Webhook.
+                Em vez de manter fornecedores e painéis separados para mensageria Meta e emissão fiscal, o Hub unifica WhatsApp Cloud, Instagram Graph API e emissão de NF-e, NFC-e e NFS-e Padrão Nacional (IBS/CBS) com uma única arquitetura.
               </p>
             </div>
 
-            {/* Toggle Mensal / Anual */}
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800 self-start lg:self-auto">
-              <button
-                type="button"
-                onClick={() => setBillingCycle('MONTHLY')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  billingCycle === 'MONTHLY'
-                    ? 'bg-zinc-800 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
+            <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+              <Link
+                href="/precos"
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-all active:scale-[0.98] inline-flex items-center gap-1.5"
               >
-                Mensal
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillingCycle('YEARLY')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  billingCycle === 'YEARLY'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
+                <span>Ver Planos e Combos</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                href="/guia"
+                className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
               >
-                <span>Anual</span>
-                <span className="text-[10px] font-mono opacity-90">-20%</span>
-              </button>
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Guia Técnico</span>
+              </Link>
             </div>
           </div>
 
-          {/* Como funciona em 3 passos técnicos claros */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="p-6 rounded-2xl bg-zinc-900/40 border border-zinc-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <ShieldCheck className="w-5 h-5 text-blue-400" />
-                <span className="text-[11px] font-mono text-zinc-500">01 / TOKEN JWT</span>
-              </div>
-              <h3 className="text-base font-bold text-white">Onboarding Embedded Signup</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Cada projeto possui um <strong className="text-zinc-200">Login JWT</strong> que abre o popup oficial (<code className="text-blue-300">/conectar</code>) para o cliente autorizar o WhatsApp Business ou Instagram sem compartilhar senhas.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-zinc-900/40 border border-zinc-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <KeyRound className="w-5 h-5 text-emerald-400" />
-                <span className="text-[11px] font-mono text-zinc-500">02 / API KEY</span>
-              </div>
-              <h3 className="text-base font-bold text-white">Envio Unificado (Texto &amp; Mídia)</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Seu backend envia requisições autenticadas com <code className="text-emerald-300">x-api-key</code> para disparar mensagens, imagens, PDFs, áudios, templates, DMs e Reels.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-zinc-900/40 border border-zinc-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <Webhook className="w-5 h-5 text-amber-400" />
-                <span className="text-[11px] font-mono text-zinc-500">03 / WEBHOOK</span>
-              </div>
-              <h3 className="text-base font-bold text-white">Ponte em Tempo Real Assinada</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Mensagens recebidas, confirmações de leitura e comentários do Instagram são encaminhados para a sua URL com assinatura <code className="text-amber-300">HMAC-SHA256</code>.
-              </p>
-            </div>
-          </div>
-
-          {/* Planos transparentes */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {hubPlans.map((plan) => {
-              const price = billingCycle === 'YEARLY' ? plan.yearly : plan.monthly;
-              const extra = billingCycle === 'YEARLY' ? plan.extraYearly : plan.extraMonthly;
+          {/* 3 Módulos do Hub lado a lado */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            {hubModules.map((mod) => {
+              const Icon = mod.icon;
               return (
                 <div
-                  key={plan.id}
-                  className={`p-6 rounded-2xl border flex flex-col justify-between gap-6 ${
-                    plan.highlight
-                      ? 'bg-zinc-900 border-blue-500/50'
-                      : 'bg-zinc-900/40 border-zinc-800'
-                  }`}
+                  key={mod.id}
+                  className="p-6 rounded-2xl bg-zinc-900/40 border border-zinc-800 hover:border-zinc-700 transition-colors flex flex-col justify-between gap-5"
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-base font-bold text-white">{plan.name}</h3>
-                      {plan.badge && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                          {plan.badge}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-3xl font-extrabold text-white font-mono tabular-nums">
-                        R$ {price}
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center ${mod.accentBg} ${mod.accentBorder} ${mod.accentText}`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <span className={`text-[10px] font-mono uppercase tracking-wider ${mod.accentText}`}>
+                        {mod.tag}
                       </span>
-                      <span className="text-xs text-zinc-400">/mês</span>
                     </div>
 
-                    <div className="text-xs text-zinc-400">
-                      Inclui <strong className="text-zinc-200">{plan.projects} projetos</strong> • projeto extra +R$ {extra}/mês
+                    <div className="space-y-1.5">
+                      <h3 className="text-lg font-bold text-white tracking-tight">{mod.title}</h3>
+                      <p className="text-xs text-zinc-400 leading-relaxed">{mod.description}</p>
                     </div>
 
-                    <ul className="space-y-2.5 pt-2 border-t border-zinc-800/80 text-xs text-zinc-300">
-                      {plan.features.map((feat) => (
-                        <li key={feat} className="flex items-start gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                          <span>{feat}</span>
+                    <ul className="space-y-2.5 pt-3 border-t border-zinc-800/80 text-xs text-zinc-300">
+                      {mod.highlights.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${mod.accentText}`} />
+                          <span>{item}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
-
-                  <Link
-                    href="/app"
-                    className={`w-full py-2.5 rounded-xl text-xs font-semibold text-center transition-all active:scale-[0.98] ${
-                      plan.highlight
-                        ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                        : 'bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800'
-                    }`}
-                  >
-                    Criar Conta ou Usar Código Promocional
-                  </Link>
                 </div>
               );
             })}
           </div>
 
-          {/* Barra inferior de acesso técnico */}
-          <div className="p-5 rounded-2xl bg-zinc-900/50 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="text-xs text-zinc-300">
-              <strong className="text-white">Desenvolvedor ou Agência?</strong> Consulte todos os payloads de Texto, Mídia, Templates, Instagram DM/Reels e validação de Webhook antes de assinar.
+          {/* Como os 3 módulos trabalham juntos em 3 passos */}
+          <div className="rounded-2xl bg-zinc-900/50 border border-zinc-800 p-6 md:p-8 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                  Arquitetura Unificada • Para Empresas, Agências e SaaS (Stacks)
+                </div>
+                <h3 className="text-xl font-bold text-white">
+                  Como o Hub conecta tudo na prática
+                </h3>
+              </div>
+              <span className="text-xs text-zinc-400">
+                Ex.: emita a NF-e/NFS-e e envie o DANFE em PDF direto no WhatsApp do cliente.
+              </span>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0">
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-5 rounded-xl bg-zinc-950 border border-zinc-800/90 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <ShieldCheck className="w-4 h-4 text-blue-400" />
+                  <span className="text-[10px] font-mono text-zinc-500">01 / ONBOARDING &amp; COFRE</span>
+                </div>
+                <h4 className="text-sm font-bold text-white">Conexão Segura em Segundos</h4>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Clientes conectam WhatsApp/Instagram via popup oficial (<code className="text-blue-300">/conectar</code>) e sobem Certificado A1 validado em memória com criptografia <strong className="text-zinc-200">AES-256-GCM</strong>.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-xl bg-zinc-950 border border-zinc-800/90 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <KeyRound className="w-4 h-4 text-emerald-400" />
+                  <span className="text-[10px] font-mono text-zinc-500">02 / API KEY UNIFICADA</span>
+                </div>
+                <h4 className="text-sm font-bold text-white">Um Contrato REST/JSON</h4>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Use <code className="text-emerald-300">x-api-key</code> para disparar mensagens, mídias, DMs e emitir notas fiscais — ou use <strong className="text-zinc-200">Stacks</strong> (1 API Key Master) para operar dezenas de tenants no seu SaaS.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-xl bg-zinc-950 border border-zinc-800/90 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <Webhook className="w-4 h-4 text-amber-400" />
+                  <span className="text-[10px] font-mono text-zinc-500">03 / WEBHOOKS ASSINADOS</span>
+                </div>
+                <h4 className="text-sm font-bold text-white">Eventos em Tempo Real</h4>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Mensagens recebidas, comentários, autorizações SEFAZ e PDFs gerados chegam na sua URL assinados com <code className="text-amber-300">HMAC-SHA256</code> e retry automático.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Banner CTA compacto para a página dedicada de Preços */}
+          <div className="p-6 rounded-2xl bg-gradient-to-r from-zinc-900 via-zinc-900/90 to-zinc-900 border border-zinc-800 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="text-xs font-mono uppercase tracking-wider text-emerald-400">
+                Preços Modulares &amp; Combos com Desconto
+              </div>
+              <h3 className="text-lg font-bold text-white">
+                Comece por um único canal (R$ 20/mês) ou combine WhatsApp, Instagram e Fiscal
+              </h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Compare planos avulsos, Combos Hub (Meta + Fiscal com desconto) e Stacks Multi-Tenant para SaaS na nossa página dedicada de preços.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <Link
-                href="/guia"
-                className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5"
+                href="/precos"
+                className="px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98]"
               >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Abrir Guia Técnico</span>
+                <span>Comparar Planos e Combos</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </Link>
               <Link
                 href="/app"
-                className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5"
+                className="px-4 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5"
               >
                 <span>Acessar Painel</span>
-                <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
           </div>
@@ -1238,7 +1349,7 @@ x-api-key: aut_live_9f3a...
                   Vamos tirar seu projeto do papel
                 </h2>
                 <p className="text-sm text-zinc-400 leading-relaxed">
-                  Conte o que sua empresa precisa — desenvolvimento web, sistema sob medida, automação n8n ou integração com nosso Hub WhatsApp &amp; Instagram.
+                  Conte o que sua empresa precisa — desenvolvimento web, sistema sob medida, automação n8n ou integração com nosso Hub (WhatsApp, Instagram e API Fiscal).
                 </p>
               </div>
 
@@ -1369,8 +1480,14 @@ x-api-key: aut_live_9f3a...
                       <option value="Desenvolvimento de Site / Sistema">
                         Desenvolvimento de Site / Sistema Sob Medida
                       </option>
+                      <option value="Hub Completo (WhatsApp + Instagram + Fiscal)">
+                        Hub Completo (WhatsApp + Instagram + API Fiscal)
+                      </option>
                       <option value="Hub WhatsApp & Instagram API">
                         Hub WhatsApp &amp; Instagram API (Bridge / Agência)
+                      </option>
+                      <option value="API Fiscal (NF-e / NFC-e / NFS-e)">
+                        API Fiscal (NF-e / NFC-e / NFS-e / Volume Enterprise)
                       </option>
                       <option value="Sistema M.O.V.E">
                         Sistema M.O.V.E (Locadoras de Equipamentos)
@@ -1429,6 +1546,9 @@ x-api-key: aut_live_9f3a...
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-5">
+            <Link href="/precos" className="hover:text-zinc-300 transition-colors">
+              Preços
+            </Link>
             <Link href="/privacidade" className="hover:text-zinc-300 transition-colors">
               Privacidade
             </Link>

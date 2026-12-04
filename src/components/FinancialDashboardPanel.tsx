@@ -25,7 +25,19 @@ import {
   Users,
 } from 'lucide-react';
 
-export type PlanId = 'whatsapp' | 'instagram' | 'omnichannel' | 'admin_exempt';
+export type HubModule = 'whatsapp' | 'instagram' | 'fiscal';
+export type PlanId =
+  | 'whatsapp'
+  | 'instagram'
+  | 'omnichannel'
+  | 'fiscal_start'
+  | 'fiscal_pro'
+  | 'combo_start'
+  | 'combo_pro'
+  | 'stack_social'
+  | 'stack_fiscal'
+  | 'stack_full'
+  | 'admin_exempt';
 export type BillingCycle = 'MONTHLY' | 'YEARLY';
 export type BillingType = 'PIX' | 'BOLETO' | 'CREDIT_CARD';
 
@@ -33,7 +45,9 @@ export interface PlanDefinition {
   id: PlanId;
   name: string;
   tagline: string;
-  channels: Array<'whatsapp' | 'instagram'>;
+  category?: 'social' | 'fiscal' | 'combo' | 'stack' | 'admin';
+  channels: HubModule[];
+  supportsStacks?: boolean;
   monthlyPrice: number;
   yearlyPrice: number;
   yearlyMonthlyEquivalent: number;
@@ -55,7 +69,7 @@ export interface BillingCalculation {
   extraAmount: number;
   totalAmount: number;
   monthlyEquivalent: number;
-  allowedChannels: Array<'whatsapp' | 'instagram'>;
+  allowedChannels: HubModule[];
 }
 
 export interface PublicSaasAccount {
@@ -131,6 +145,8 @@ interface FinancialDashboardPanelProps {
   accountJwt?: string;
   projectJwt?: string;
   previewAsClient?: boolean;
+  simulatedPlanId?: PlanId;
+  simulatedProjectsCount?: number;
   onAccountUpdated?: (acc: PublicSaasAccount) => void;
 }
 
@@ -160,6 +176,8 @@ export default function FinancialDashboardPanel({
   accountJwt,
   projectJwt,
   previewAsClient = false,
+  simulatedPlanId,
+  simulatedProjectsCount,
   onAccountUpdated,
 }: FinancialDashboardPanelProps) {
   const [plans, setPlans] = useState<PlanDefinition[]>([]);
@@ -242,36 +260,45 @@ export default function FinancialDashboardPanel({
           setPlans(loadedPlans);
           setAsaasConfigured(Boolean(data.asaasConfigured));
           setAsaasEnv(data.asaasEnv || 'production');
-          const omni = loadedPlans.find((p) => p.id === 'omnichannel') || loadedPlans[0];
-          if (omni) {
+          const targetPlanId = simulatedPlanId || 'omnichannel';
+          const activePlan =
+            loadedPlans.find((p) => p.id === targetPlanId) ||
+            loadedPlans.find((p) => p.id === 'omnichannel') ||
+            loadedPlans[0];
+          const currentProjects =
+            typeof simulatedProjectsCount === 'number' ? simulatedProjectsCount : 2;
+          if (activePlan) {
+            const extraProjects =
+              activePlan.includedProjects < 9999
+                ? Math.max(0, currentProjects - activePlan.includedProjects)
+                : 0;
+            const extraAmount = extraProjects * activePlan.extraProjectMonthlyPrice;
+            const totalAmount = activePlan.monthlyPrice + extraAmount;
+            setSelectedPlan(activePlan.id);
             setMyAccount({
               id: 'preview_client',
-              name: 'Agência Exemplo (Preview Visão Cliente)',
+              name: `Conta Simulada (${activePlan.name})`,
               email: 'cliente@exemplo.com',
               cpfCnpj: '12345678000199',
               phone: '(11) 99999-8888',
-              planId: omni.id,
+              planId: activePlan.id,
               billingCycle: 'MONTHLY',
               billingType: 'PIX',
               isExempt: false,
               subscriptionStatus: 'active',
               billing: {
-                plan: omni,
+                plan: activePlan,
                 billingCycle: 'MONTHLY',
                 isExempt: false,
-                baseAmount: omni.monthlyPrice,
-                includedProjects: omni.includedProjects,
-                currentProjects: 6,
-                extraProjects: Math.max(0, 6 - omni.includedProjects),
-                unitExtraPrice: omni.extraProjectMonthlyPrice,
-                extraAmount: Math.max(0, 6 - omni.includedProjects) * omni.extraProjectMonthlyPrice,
-                totalAmount:
-                  omni.monthlyPrice +
-                  Math.max(0, 6 - omni.includedProjects) * omni.extraProjectMonthlyPrice,
-                monthlyEquivalent:
-                  omni.monthlyPrice +
-                  Math.max(0, 6 - omni.includedProjects) * omni.extraProjectMonthlyPrice,
-                allowedChannels: omni.channels,
+                baseAmount: activePlan.monthlyPrice,
+                includedProjects: activePlan.includedProjects,
+                currentProjects,
+                extraProjects,
+                unitExtraPrice: activePlan.extraProjectMonthlyPrice,
+                extraAmount,
+                totalAmount,
+                monthlyEquivalent: totalAmount,
+                allowedChannels: activePlan.channels,
               },
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
@@ -282,16 +309,16 @@ export default function FinancialDashboardPanel({
               {
                 id: 'inv_preview_1',
                 accountId: 'preview_client',
-                planId: omni.id,
+                planId: activePlan.id,
                 billingCycle: 'MONTHLY',
                 billingType: 'PIX',
-                baseAmount: omni.monthlyPrice,
-                extraProjectsCount: 1,
-                extraAmount: 10,
-                totalAmount: omni.monthlyPrice + 10,
+                baseAmount: activePlan.monthlyPrice,
+                extraProjectsCount: extraProjects,
+                extraAmount,
+                totalAmount,
                 status: 'RECEIVED',
                 dueDate: new Date().toISOString().slice(0, 10),
-                description: 'Automatas Hub • Omnichannel (Mensal) + 1 projeto extra',
+                description: `Automatas Hub • ${activePlan.name} (Mensal)${extraProjects > 0 ? ` + ${extraProjects} projeto(s) extra` : ''}`,
                 createdAt: new Date().toISOString(),
               },
             ]);
@@ -327,7 +354,7 @@ export default function FinancialDashboardPanel({
     } finally {
       setLoading(false);
     }
-  }, [mode, accountJwt, projectJwt, onAccountUpdated]);
+  }, [mode, accountJwt, projectJwt, previewAsClient, simulatedPlanId, simulatedProjectsCount, onAccountUpdated]);
 
   useEffect(() => {
     loadData();
@@ -884,7 +911,11 @@ export default function FinancialDashboardPanel({
                         )}
                       </td>
                       <td className="px-4 py-3 font-mono font-semibold text-emerald-300">
-                        {acc.isExempt ? 'R$ 0,00' : formatBRL(acc.billing.totalAmount)}
+                        {acc.isExempt ? (
+                          <span className="text-blue-300">Parceiro (R$ 0,00)</span>
+                        ) : (
+                          formatBRL(acc.billing.totalAmount)
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -892,7 +923,7 @@ export default function FinancialDashboardPanel({
                             acc.subscriptionStatus
                           )}`}
                         >
-                          {acc.subscriptionStatus}
+                          {acc.isExempt ? 'PARCEIRO / ISENTO' : acc.subscriptionStatus}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
@@ -901,7 +932,7 @@ export default function FinancialDashboardPanel({
                           onClick={() => handleToggleExempt(acc)}
                           className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer"
                         >
-                          {acc.isExempt ? 'Remover Isenção' : 'Isentar'}
+                          {acc.isExempt ? 'Remover Parceiro' : 'Marcar Parceiro'}
                         </button>
                         {!acc.isExempt && (
                           <button

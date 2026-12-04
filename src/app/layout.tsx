@@ -15,9 +15,9 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "automatas.tech | Engenharia Web, Automação & Hub WhatsApp/Instagram",
+  title: "automatas.tech | Engenharia Web, Hub WhatsApp/Instagram & API Fiscal",
   description:
-    "Desenvolvemos sites, sistemas SaaS sob medida, automações n8n e infraestrutura oficial (Bridge API) para WhatsApp Cloud API e Instagram.",
+    "Desenvolvemos sites, sistemas SaaS sob medida, automações n8n e um Hub unificado (Bridge API) para WhatsApp Cloud API, Instagram e emissão de NF-e, NFC-e e NFS-e Padrão Nacional (IBS/CBS).",
 };
 
 export default function RootLayout({

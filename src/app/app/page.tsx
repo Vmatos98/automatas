@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Shield,
   Layers,
+  ArrowLeft,
   ArrowRight,
   Sparkles,
   AlertCircle,
@@ -54,9 +55,12 @@ import {
   KeyRound,
   ChevronDown,
   DollarSign,
+  Receipt,
 } from 'lucide-react';
-import HubProjectsPanel from '@/components/HubProjectsPanel';
+import HubProjectsPanel, { HubProjectItem } from '@/components/HubProjectsPanel';
 import InstagramWorkspacePanel from '@/components/InstagramWorkspacePanel';
+import FiscalWorkspacePanel from '@/components/FiscalWorkspacePanel';
+import StacksWorkspacePanel from '@/components/StacksWorkspacePanel';
 import HubClientsDirectoryPanel from '@/components/HubClientsDirectoryPanel';
 import ClientProfilePanel from '@/components/ClientProfilePanel';
 import FinancialDashboardPanel, {
@@ -194,17 +198,90 @@ export default function AppPage() {
   const [newContactPhone, setNewContactPhone] = useState('');
 
   // Controle de Visualização e Papel de Acesso (Admin vs Agência vs Cliente JWT)
-  const [currentView, setCurrentView] = useState<'chat' | 'instagram' | 'projects' | 'finance' | 'profile' | 'users'>('chat');
+  // Tela inicial padrão é sempre 'projects'; ao abrir um projeto ou stack, tudo fica centralizado nele.
+  const [currentView, setCurrentView] = useState<'chat' | 'instagram' | 'fiscal' | 'stacks' | 'projects' | 'finance' | 'profile' | 'users'>('projects');
+  const [openedProject, setOpenedProject] = useState<HubProjectItem | null>(null);
+  const [projectSubTab, setProjectSubTab] = useState<'whatsapp' | 'instagram' | 'fiscal' | 'info'>('whatsapp');
+  const [stackFiscalMode, setStackFiscalMode] = useState<'users' | 'fiscal' | 'info'>('users');
   const [adminAccountsSubTab, setAdminAccountsSubTab] = useState<'clients' | 'leads'>('clients');
   const [userRole, setUserRole] = useState<'admin' | 'user'>('admin');
-  const isAdmin = authMode === 'admin' && userRole === 'admin';
+
+  // Modo DEV local (NEXT_PUBLIC_DEV_MODE=true): simulador de perfis de conta no topo do painel
+  const isDevMode = process.env.NEXT_PUBLIC_DEV_MODE === 'true';
+  const [devProfile, setDevProfile] = useState<'real' | 'social_only' | 'fiscal_only' | 'combo' | 'stack_saas'>('real');
+
+  const isAdmin = authMode === 'admin' && userRole === 'admin' && (!isDevMode || devProfile === 'real');
   const isPreviewingClient = authMode === 'admin' && userRole === 'user';
-  const agencyAllowedChannels =
+
+  const realAllowedChannels: Array<'whatsapp' | 'instagram' | 'fiscal'> =
     authMode === 'agency' && agencyAccount
       ? agencyAccount.billing.allowedChannels
-      : (['whatsapp', 'instagram'] as Array<'whatsapp' | 'instagram'>);
-  const canAccessWhatsapp = authMode !== 'agency' || agencyAllowedChannels.includes('whatsapp');
-  const canAccessInstagram = authMode !== 'agency' || agencyAllowedChannels.includes('instagram');
+      : ['whatsapp', 'instagram', 'fiscal'];
+  const realSupportsStacks =
+    authMode === 'admin' || Boolean(agencyAccount?.billing?.plan?.supportsStacks);
+
+  const activeModules: Array<'whatsapp' | 'instagram' | 'fiscal'> =
+    isDevMode && devProfile !== 'real'
+      ? devProfile === 'social_only'
+        ? ['whatsapp', 'instagram']
+        : devProfile === 'fiscal_only'
+          ? ['fiscal']
+          : ['whatsapp', 'instagram', 'fiscal']
+      : realAllowedChannels;
+
+  const canAccessWhatsapp = activeModules.includes('whatsapp');
+  const canAccessInstagram = activeModules.includes('instagram');
+  const canAccessFiscal = activeModules.includes('fiscal');
+  const canAccessStacks =
+    isDevMode && devProfile !== 'real' ? devProfile === 'stack_saas' : realSupportsStacks;
+  const isFiscalOnly = canAccessFiscal && !canAccessWhatsapp && !canAccessInstagram;
+
+  const devPlanMeta =
+    isDevMode && devProfile !== 'real'
+      ? devProfile === 'fiscal_only'
+        ? { planName: 'Fiscal Start', includedProjects: 1, extraLabel: '+R$ 19/mês por CNPJ extra' }
+        : devProfile === 'social_only'
+          ? { planName: 'Omnichannel', includedProjects: 3, extraLabel: '+R$ 10/mês por projeto extra' }
+          : devProfile === 'combo'
+            ? { planName: 'Combo Hub Pro', includedProjects: 5, extraLabel: '+R$ 15/mês por projeto extra' }
+            : { planName: 'Stack Full (SaaS)', includedProjects: 9999, extraLabel: 'Sob demanda por usuário ativo' }
+      : null;
+  const [totalProjectsCount, setTotalProjectsCount] = useState(0);
+  const effectiveIncludedProjects =
+    devPlanMeta?.includedProjects ??
+    (authMode === 'agency' && agencyAccount && !agencyAccount.isExempt
+      ? agencyAccount.billing.includedProjects
+      : 9999);
+  const isAtOrOverPlanLimit =
+    effectiveIncludedProjects < 9999 && totalProjectsCount >= effectiveIncludedProjects;
+
+  const handleOpenProject = (project: HubProjectItem) => {
+    setOpenedProject(project);
+    setStackFiscalMode('users');
+    setCurrentView('projects');
+    if (project.projectType !== 'stack') {
+      const mods = project.modules && project.modules.length > 0 ? project.modules : activeModules;
+      if (isFiscalOnly || (!mods.includes('whatsapp') && !mods.includes('instagram') && mods.includes('fiscal'))) {
+        setProjectSubTab('fiscal');
+      } else if (mods.includes('whatsapp') && canAccessWhatsapp) {
+        setProjectSubTab('whatsapp');
+      } else if (mods.includes('instagram') && canAccessInstagram) {
+        setProjectSubTab('instagram');
+      } else if (canAccessFiscal) {
+        setProjectSubTab('fiscal');
+      } else {
+        setProjectSubTab('whatsapp');
+      }
+    }
+  };
+
+  const applyDevProfile = (preset: 'real' | 'social_only' | 'fiscal_only' | 'combo' | 'stack_saas') => {
+    setDevProfile(preset);
+    setOpenedProject(null);
+    setStackFiscalMode('users');
+    setCurrentView('projects');
+  };
+
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
   // Gestão de Usuários e Contas (Exclusivo Admin)
@@ -1603,8 +1680,48 @@ export default function AppPage() {
   // ==========================================
   return (
     <div className="min-h-screen bg-slate-950 text-slate-50 font-sans selection:bg-blue-600 selection:text-white flex flex-col">
-      {/* Top Navbar Compacta & Responsiva (Sem Overflow) */}
-      <header className="border-b border-slate-800 bg-slate-950/95 backdrop-blur-md sticky top-0 z-50 py-2.5">
+      {/* Barra DEV Local (NEXT_PUBLIC_DEV_MODE=true): alternar perfis de conta em 1 clique */}
+      {isDevMode && (
+        <div className="bg-amber-950/80 border-b border-amber-500/40 px-4 py-1.5 text-[11px] text-amber-100 z-[60]">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-black tracking-wider text-[10px]">
+                DEV MODE
+              </span>
+              <span className="hidden sm:inline text-amber-200/90">
+                Simulador local de perfil de conta:
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'real', label: 'Admin (Tudo)' },
+                  { id: 'social_only', label: 'Só Redes Sociais' },
+                  { id: 'fiscal_only', label: 'Só API Fiscal' },
+                  { id: 'combo', label: 'Combo (Redes + Fiscal)' },
+                  { id: 'stack_saas', label: 'Stack / SaaS (Tratto)' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyDevProfile(preset.id)}
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                    devProfile === preset.id
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'bg-slate-900/70 text-amber-200 hover:bg-slate-800 border border-amber-500/25'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top Navbar Clean (alinhada ao visual da Home) */}
+      <header className="border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md sticky top-0 z-50 py-3">
         <div className="max-w-7xl mx-auto px-4 md:px-6 flex items-center justify-between gap-3">
           {/* Esquerda: Marca + Badge de Contexto */}
           <div className="flex items-center gap-2.5 min-w-0 shrink-0">
@@ -1640,45 +1757,19 @@ export default function AppPage() {
             )}
           </div>
 
-          {/* Centro: Workspaces Principais (WhatsApp | Instagram | Projetos | Financeiro | Contas) */}
-          <nav className="hidden md:flex items-center gap-1 bg-slate-900/80 border border-slate-800 p-1 rounded-2xl text-xs shrink-0">
-            {canAccessWhatsapp && (
-              <button
-                type="button"
-                onClick={() => setCurrentView('chat')}
-                className={`px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                  currentView === 'chat'
-                    ? 'bg-emerald-600/25 text-emerald-200 border border-emerald-500/40 shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-                <span>WhatsApp</span>
-              </button>
-            )}
-
-            {canAccessInstagram && (
-              <button
-                type="button"
-                onClick={() => setCurrentView('instagram')}
-                className={`px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                  currentView === 'instagram'
-                    ? 'bg-fuchsia-600/25 text-fuchsia-200 border border-fuchsia-500/40 shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <Instagram className="w-3.5 h-3.5 text-fuchsia-400" />
-                <span>Instagram</span>
-              </button>
-            )}
-
+          {/* Centro: Navegação Principal Enxuta (Projetos | Financeiro | Configurações | Contas) */}
+          <nav className="hidden md:flex items-center gap-1 bg-zinc-900/80 border border-zinc-800 p-1 rounded-xl text-xs shrink-0">
             <button
               type="button"
-              onClick={() => setCurrentView('projects')}
-              className={`px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+              onClick={() => {
+                setCurrentView('projects');
+                setOpenedProject(null);
+                setStackFiscalMode('users');
+              }}
+              className={`px-3.5 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 currentView === 'projects'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  ? 'bg-white text-zinc-950 font-semibold shadow-sm'
+                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -1691,44 +1782,40 @@ export default function AppPage() {
               </span>
             </button>
 
-            {(isAdmin || isPreviewingClient || authMode === 'agency' || authMode === 'client') && (
-              <button
-                type="button"
-                onClick={() => setCurrentView('finance')}
-                className={`px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                  currentView === 'finance'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <DollarSign className="w-3.5 h-3.5" />
-                <span>Financeiro</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setCurrentView('finance')}
+              className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                currentView === 'finance'
+                  ? 'bg-white text-zinc-950 font-semibold shadow-sm'
+                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
+              }`}
+            >
+              <DollarSign className="w-3.5 h-3.5" />
+              <span>Financeiro</span>
+            </button>
 
-            {(isPreviewingClient || authMode === 'agency' || authMode === 'client') && (
-              <button
-                type="button"
-                onClick={() => setCurrentView('profile')}
-                className={`px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                  currentView === 'profile'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>Minha Conta</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setCurrentView('profile')}
+              className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                currentView === 'profile'
+                  ? 'bg-white text-zinc-950 font-semibold shadow-sm'
+                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Configurações</span>
+            </button>
 
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => setCurrentView('users')}
-                className={`px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                   currentView === 'users'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                    ? 'bg-white text-zinc-950 font-semibold shadow-sm'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
@@ -1737,8 +1824,21 @@ export default function AppPage() {
             )}
           </nav>
 
-          {/* Direita: Ação Rápida + Menu Compacto + Sair */}
+          {/* Direita: Alerta de Franquia + Menu Compacto + Sair */}
           <div className="flex items-center gap-2 shrink-0 relative">
+            {isAtOrOverPlanLimit && (
+              <button
+                type="button"
+                onClick={() => setCurrentView('finance')}
+                className="hidden lg:inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold transition cursor-pointer"
+                title="Você atingiu o limite de projetos inclusos sem cobrança extra. Clique para ver planos ou fazer upgrade."
+              >
+                <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>
+                  Limite {totalProjectsCount}/{effectiveIncludedProjects} • Upgrade
+                </span>
+              </button>
+            )}
             {/* Atalho rápido para retornar ao Modo Admin quando o Admin está simulando visão de Atendente */}
             {authMode === 'admin' && userRole === 'user' && (
               <button
@@ -1944,6 +2044,20 @@ export default function AppPage() {
             >
               <Instagram className="w-4 h-4 text-fuchsia-400" />
               <span>Instagram API</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentView('fiscal');
+                setIsMobileMenuOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
+                currentView === 'fiscal' ? 'bg-amber-600/25 text-amber-200 font-semibold' : 'text-slate-200 hover:bg-slate-900'
+              }`}
+            >
+              <Receipt className="w-4 h-4 text-amber-400" />
+              <span>API Fiscal (NF-e / NFC-e / NFS-e)</span>
             </button>
 
             {(isAdmin || authMode === 'agency' || authMode === 'client') && (
@@ -2460,43 +2574,346 @@ export default function AppPage() {
               </div>
             )}
           </div>
-        ) : currentView === 'profile' && (isPreviewingClient || authMode === 'agency' || authMode === 'client') ? (
+        ) : currentView === 'profile' ? (
           <ClientProfilePanel
             mode={authMode === 'client' ? 'client' : 'agency'}
             accountJwt={accountJwt}
             projectJwt={projectJwt}
-            previewAsClient={isPreviewingClient}
+            previewAsClient={isPreviewingClient || authMode === 'admin'}
             onAccountUpdated={setAgencyAccount}
             onGoToFinance={() => setCurrentView('finance')}
           />
         ) : currentView === 'finance' ? (
           <FinancialDashboardPanel
-            mode={isPreviewingClient ? 'agency' : authMode}
+            mode={isAdmin ? 'admin' : authMode === 'client' ? 'client' : 'agency'}
             accountJwt={accountJwt}
             projectJwt={projectJwt}
-            previewAsClient={isPreviewingClient}
+            previewAsClient={isPreviewingClient || (isDevMode && devProfile !== 'real')}
+            simulatedPlanId={
+              isDevMode && devProfile !== 'real'
+                ? devProfile === 'fiscal_only'
+                  ? 'fiscal_start'
+                  : devProfile === 'social_only'
+                    ? 'omnichannel'
+                    : devProfile === 'combo'
+                      ? 'combo_pro'
+                      : 'stack_full'
+                : undefined
+            }
+            simulatedProjectsCount={totalProjectsCount}
             onAccountUpdated={setAgencyAccount}
           />
-        ) : currentView === 'instagram' ? (
-          <InstagramWorkspacePanel
-            mode={authMode}
-            projectJwt={projectJwt}
-            accountJwt={accountJwt}
-            metaAppId={metaAppId}
-            onRefreshParent={fetchMessagesAndContacts}
-          />
-        ) : currentView === 'projects' ? (
+        ) : currentView === 'projects' && !openedProject ? (
           <HubProjectsPanel
             mode={authMode}
             projectJwt={projectJwt}
             accountJwt={accountJwt}
+            allowedModules={activeModules}
+            supportsStacks={canAccessStacks}
+            planLimitOverride={devPlanMeta || undefined}
+            onProjectsLoaded={(count) => setTotalProjectsCount(count)}
             onAccountUpdated={setAgencyAccount}
+            onSelectProject={handleOpenProject}
+            onUpgradeRequest={() => setCurrentView('finance')}
           />
+        ) : currentView === 'projects' && openedProject && openedProject.projectType === 'stack' ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950 border border-violet-500/40 rounded-2xl px-4 py-3">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenedProject(null);
+                    setStackFiscalMode('users');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Projetos</span>
+                </button>
+                <span className="text-sm font-bold text-white">{openedProject.name}</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-200 border border-violet-500/40 font-semibold">
+                  Stack
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setStackFiscalMode('users')}
+                  className={`px-3 py-1.5 rounded-xl font-semibold border cursor-pointer ${
+                    stackFiscalMode === 'users'
+                      ? 'bg-violet-600/25 text-violet-200 border-violet-500/50'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Usuários
+                </button>
+                {canAccessFiscal && (
+                  <button
+                    type="button"
+                    onClick={() => setStackFiscalMode('fiscal')}
+                    className={`px-3 py-1.5 rounded-xl font-semibold border cursor-pointer ${
+                      stackFiscalMode === 'fiscal'
+                        ? 'bg-amber-600/25 text-amber-200 border-amber-500/50'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    API Fiscal
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setStackFiscalMode('info')}
+                  className={`px-3 py-1.5 rounded-xl font-semibold border cursor-pointer ${
+                    stackFiscalMode === 'info'
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Info &amp; Chaves
+                </button>
+              </div>
+            </div>
+
+            {stackFiscalMode === 'fiscal' ? (
+              <FiscalWorkspacePanel
+                mode={authMode}
+                projectJwt={projectJwt}
+                accountJwt={accountJwt}
+                externalSelectedProjectId={openedProject.id}
+                fiscalOnlyMode={isFiscalOnly}
+              />
+            ) : stackFiscalMode === 'info' ? (
+              <HubProjectsPanel
+                mode={authMode}
+                projectJwt={projectJwt}
+                accountJwt={accountJwt}
+                allowedModules={activeModules}
+                singleProjectId={openedProject.id}
+              />
+            ) : (
+              <StacksWorkspacePanel
+                stackProject={openedProject}
+                allowedModules={activeModules}
+                onBack={() => {
+                  setOpenedProject(null);
+                  setStackFiscalMode('users');
+                }}
+                onOpenFiscal={() => setStackFiscalMode('fiscal')}
+              />
+            )}
+          </div>
+        ) : currentView === 'projects' && openedProject && projectSubTab !== 'whatsapp' ? (
+          <div className="space-y-5">
+            {/* Cabeçalho Unificado do Projeto */}
+            <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setOpenedProject(null)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Projetos</span>
+                </button>
+                <div>
+                  <div className="text-sm font-bold text-white flex items-center gap-2">
+                    <span>{openedProject.name}</span>
+                    <code className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-400">
+                      {openedProject.slug}
+                    </code>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'whatsapp', label: 'WhatsApp', allowed: canAccessWhatsapp, Icon: MessageSquare, activeCls: 'bg-emerald-600/25 text-emerald-200 border-emerald-500/40' },
+                    { id: 'instagram', label: 'Instagram', allowed: canAccessInstagram, Icon: Instagram, activeCls: 'bg-fuchsia-600/25 text-fuchsia-200 border-fuchsia-500/40' },
+                    { id: 'fiscal', label: 'API Fiscal', allowed: canAccessFiscal, Icon: Receipt, activeCls: 'bg-amber-600/25 text-amber-200 border-amber-500/40' },
+                    { id: 'info', label: 'Info & Chaves', allowed: true, Icon: KeyRound, activeCls: 'bg-white text-zinc-950 border-white' },
+                  ] as const
+                ).map(({ id, label, allowed, Icon, activeCls }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setProjectSubTab(id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition ${
+                      projectSubTab === id
+                        ? activeCls
+                        : allowed
+                          ? 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:text-white'
+                          : 'bg-zinc-950/60 border-zinc-800/80 text-zinc-500 hover:border-amber-500/40'
+                    }`}
+                  >
+                    {!allowed && <Lock className="w-3 h-3 text-amber-400" />}
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{label}</span>
+                    {!allowed && (
+                      <span className="text-[9px] uppercase px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">
+                        Upgrade
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {projectSubTab === 'info' ? (
+              <HubProjectsPanel
+                mode={authMode}
+                projectJwt={projectJwt}
+                accountJwt={accountJwt}
+                allowedModules={activeModules}
+                singleProjectId={openedProject.id}
+              />
+            ) : projectSubTab === 'fiscal' ? (
+              canAccessFiscal ? (
+                <FiscalWorkspacePanel
+                  mode={authMode}
+                  projectJwt={projectJwt}
+                  accountJwt={accountJwt}
+                  externalSelectedProjectId={openedProject.id}
+                  fiscalOnlyMode={isFiscalOnly}
+                />
+              ) : (
+                <div className="max-w-2xl mx-auto my-8 p-8 rounded-3xl border border-amber-500/30 bg-slate-900/70 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto">
+                    <Receipt className="w-6 h-6 text-amber-400" />
+                  </div>
+                  <h2 className="text-xl font-bold text-white">API Fiscal (NF-e, NFC-e e NFS-e)</h2>
+                  <p className="text-sm text-slate-300">
+                    Este módulo não está incluso no seu plano atual. Faça upgrade para o{' '}
+                    <strong className="text-amber-300">Combo Hub (Redes + Fiscal)</strong> para
+                    liberar emissão fiscal neste projeto.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentView('finance')}
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
+                  >
+                    Fazer Upgrade no Financeiro
+                  </button>
+                </div>
+              )
+            ) : canAccessInstagram ? (
+              <InstagramWorkspacePanel
+                mode={authMode}
+                projectJwt={projectJwt}
+                accountJwt={accountJwt}
+                metaAppId={metaAppId}
+                onRefreshParent={fetchMessagesAndContacts}
+              />
+            ) : (
+              <div className="max-w-2xl mx-auto my-8 p-8 rounded-3xl border border-pink-500/30 bg-slate-900/70 text-center space-y-4">
+                <h2 className="text-xl font-bold text-white">Módulo Instagram</h2>
+                <p className="text-sm text-slate-300">
+                  O módulo Instagram não está incluso no seu plano atual. Faça upgrade para o{' '}
+                  <strong className="text-pink-300">Combo Hub</strong> para ativar neste projeto.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('finance')}
+                  className="px-5 py-2.5 rounded-xl bg-pink-500 hover:bg-pink-400 text-white text-xs font-bold cursor-pointer"
+                >
+                  Fazer Upgrade no Financeiro
+                </button>
+              </div>
+            )}
+          </div>
+        ) : currentView === 'projects' && openedProject && !canAccessWhatsapp ? (
+          <div className="space-y-5">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setOpenedProject(null)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Projetos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProjectSubTab('fiscal')}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-600/25 text-amber-200 border border-amber-500/40 cursor-pointer"
+              >
+                Voltar para API Fiscal
+              </button>
+            </div>
+            <div className="max-w-2xl mx-auto my-8 p-8 rounded-3xl border border-emerald-500/30 bg-slate-900/70 text-center space-y-4">
+              <h2 className="text-xl font-bold text-white">Módulo WhatsApp</h2>
+              <p className="text-sm text-slate-300">
+                Seu plano atual é <strong>Somente API Fiscal</strong>. Faça upgrade para o{' '}
+                <strong className="text-emerald-300">Combo Hub</strong> para ativar WhatsApp neste projeto.
+              </p>
+              <button
+                type="button"
+                onClick={() => setCurrentView('finance')}
+                className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
+              >
+                Fazer Upgrade no Financeiro
+              </button>
+            </div>
+          </div>
         ) : (
           /* ======================================================== */
-          /* TELA PADRÃO: CHAT & ATENDIMENTO WHATSAPP (2 COLUNAS)     */
+          /* ABA WHATSAPP DENTRO DO PROJETO                           */
           /* ======================================================== */
-        <div className="flex-1 grid grid-cols-1 md:grid-cols-12 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl overflow-hidden shadow-2xl min-h-[620px]">
+          <div className="flex-1 flex flex-col gap-4">
+            {openedProject && (
+              <div className="bg-slate-900/80 border border-slate-800 rounded-2xl px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setOpenedProject(null)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Projetos</span>
+                  </button>
+                  <div className="text-sm font-bold text-white flex items-center gap-2">
+                    <span>{openedProject.name}</span>
+                    <code className="text-[10px] px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">
+                      {openedProject.slug}
+                    </code>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'whatsapp', label: 'WhatsApp', allowed: canAccessWhatsapp, Icon: MessageSquare, activeCls: 'bg-emerald-600/25 text-emerald-200 border-emerald-500/40' },
+                      { id: 'instagram', label: 'Instagram', allowed: canAccessInstagram, Icon: Instagram, activeCls: 'bg-fuchsia-600/25 text-fuchsia-200 border-fuchsia-500/40' },
+                      { id: 'fiscal', label: 'API Fiscal', allowed: canAccessFiscal, Icon: Receipt, activeCls: 'bg-amber-600/25 text-amber-200 border-amber-500/40' },
+                      { id: 'info', label: 'Info & Chaves', allowed: true, Icon: KeyRound, activeCls: 'bg-white text-zinc-950 border-white' },
+                    ] as const
+                  ).map(({ id, label, allowed, Icon, activeCls }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setProjectSubTab(id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition ${
+                        projectSubTab === id
+                          ? activeCls
+                          : allowed
+                            ? 'bg-slate-950 border-slate-800 text-slate-300 hover:text-white'
+                            : 'bg-slate-950/60 border-slate-800/80 text-slate-500 hover:border-amber-500/40'
+                      }`}
+                    >
+                      {!allowed && <Lock className="w-3 h-3 text-amber-400" />}
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                      {!allowed && (
+                        <span className="text-[9px] uppercase px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">
+                          Upgrade
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex-1 grid grid-cols-1 md:grid-cols-12 rounded-3xl border border-slate-800 bg-slate-900/50 backdrop-blur-xl overflow-hidden shadow-2xl min-h-[620px]">
           {/* COLUNA ESQUERDA: LISTA DE CONTATOS (4 cols) */}
           <div className="md:col-span-4 border-r border-slate-800 flex flex-col bg-slate-950/50">
             {/* Header da lista de contatos */}
@@ -2844,6 +3261,7 @@ export default function AppPage() {
             </div>
           </div>
         </div>
+          </div>
         )}
       </main>
 
