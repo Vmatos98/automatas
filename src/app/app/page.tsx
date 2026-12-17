@@ -208,7 +208,7 @@ export default function AppPage() {
 
   // Modo DEV local (NEXT_PUBLIC_DEV_MODE=true): simulador de perfis de conta no topo do painel
   const isDevMode = process.env.NEXT_PUBLIC_DEV_MODE === 'true';
-  const [devProfile, setDevProfile] = useState<'real' | 'social_only' | 'fiscal_only' | 'combo' | 'stack_saas'>('real');
+  const [devProfile, setDevProfile] = useState<'real' | 'individual' | 'social_only' | 'fiscal_only' | 'combo' | 'stack_saas'>('real');
 
   const isAdmin = authMode === 'admin' && userRole === 'admin' && (!isDevMode || devProfile === 'real');
   const isPreviewingClient = authMode === 'admin' && userRole === 'user';
@@ -238,13 +238,15 @@ export default function AppPage() {
 
   const devPlanMeta =
     isDevMode && devProfile !== 'real'
-      ? devProfile === 'fiscal_only'
-        ? { planName: 'Fiscal Start', includedProjects: 1, extraLabel: '+R$ 19/mês por CNPJ extra' }
-        : devProfile === 'social_only'
-          ? { planName: 'Omnichannel', includedProjects: 3, extraLabel: '+R$ 10/mês por projeto extra' }
-          : devProfile === 'combo'
-            ? { planName: 'Combo Hub Pro', includedProjects: 5, extraLabel: '+R$ 15/mês por projeto extra' }
-            : { planName: 'Stack Full (SaaS)', includedProjects: 9999, extraLabel: 'Sob demanda por usuário ativo' }
+      ? devProfile === 'individual'
+        ? { planName: 'Combo Hub Lite (Individual)', includedProjects: 1, extraLabel: '+R$ 15/mês por projeto extra' }
+        : devProfile === 'fiscal_only'
+          ? { planName: 'Fiscal Start', includedProjects: 1, extraLabel: '+R$ 19/mês por CNPJ extra' }
+          : devProfile === 'social_only'
+            ? { planName: 'Omnichannel', includedProjects: 3, extraLabel: '+R$ 10/mês por projeto extra' }
+            : devProfile === 'combo'
+              ? { planName: 'Combo Hub Pro', includedProjects: 5, extraLabel: '+R$ 15/mês por projeto extra' }
+              : { planName: 'Stack Full (SaaS)', includedProjects: 9999, extraLabel: 'Sob demanda por usuário ativo' }
       : null;
   const [totalProjectsCount, setTotalProjectsCount] = useState(0);
   const effectiveIncludedProjects =
@@ -254,6 +256,14 @@ export default function AppPage() {
       : 9999);
   const isAtOrOverPlanLimit =
     effectiveIncludedProjects < 9999 && totalProjectsCount >= effectiveIncludedProjects;
+
+  // Layout clássico (estilo branch main + aba API Fiscal quando inclusa) para planos individuais (1 projeto) ou acesso de projeto único
+  const isIndividualLayout =
+    !isAdmin &&
+    !canAccessStacks &&
+    (authMode === 'client' ||
+      effectiveIncludedProjects <= 1 ||
+      (isDevMode && (devProfile === 'individual' || devProfile === 'fiscal_only')));
 
   const handleOpenProject = (project: HubProjectItem) => {
     setOpenedProject(project);
@@ -275,11 +285,17 @@ export default function AppPage() {
     }
   };
 
-  const applyDevProfile = (preset: 'real' | 'social_only' | 'fiscal_only' | 'combo' | 'stack_saas') => {
+  const applyDevProfile = (preset: 'real' | 'individual' | 'social_only' | 'fiscal_only' | 'combo' | 'stack_saas') => {
     setDevProfile(preset);
     setOpenedProject(null);
     setStackFiscalMode('users');
-    setCurrentView('projects');
+    if (preset === 'individual') {
+      setCurrentView('chat');
+    } else if (preset === 'fiscal_only') {
+      setCurrentView('fiscal');
+    } else {
+      setCurrentView('projects');
+    }
   };
 
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -324,10 +340,6 @@ export default function AppPage() {
   useEffect(() => {
     const savedAccountJwt = localStorage.getItem('automatas_account_jwt');
     const savedProjectJwt = localStorage.getItem('automatas_project_jwt');
-    const savedAuth = localStorage.getItem('automatas_app_auth');
-    const savedRole = localStorage.getItem('automatas_app_role') as 'admin' | 'user' | null;
-    const savedEmail = localStorage.getItem('automatas_app_email');
-    const savedAuditor = localStorage.getItem('automatas_app_auditor_mode');
 
     // 0. Se houver JWT de Conta / Agência salvo, autentica em modo Agência
     if (savedAccountJwt && savedAccountJwt.split('.').length === 3) {
@@ -342,7 +354,20 @@ export default function AppPage() {
             setAgencyAccount(data.account);
             setUserRole('user');
             setIsAuthenticated(true);
-            setCurrentView('projects');
+            const acc = data.account as PublicSaasAccount;
+            const accIsIndividual =
+              !acc.isExempt &&
+              !acc.billing?.plan?.supportsStacks &&
+              (acc.billing?.includedProjects ?? 9999) <= 1;
+            if (accIsIndividual) {
+              const ch = acc.billing?.allowedChannels || [];
+              if (ch.includes('whatsapp')) setCurrentView('chat');
+              else if (ch.includes('fiscal')) setCurrentView('fiscal');
+              else if (ch.includes('instagram')) setCurrentView('instagram');
+              else setCurrentView('projects');
+            } else {
+              setCurrentView('projects');
+            }
           } else {
             localStorage.removeItem('automatas_account_jwt');
           }
@@ -363,6 +388,7 @@ export default function AppPage() {
             });
             setUserRole('user');
             setIsAuthenticated(true);
+            setCurrentView('chat');
             if (data.appId) {
               setMetaAppId(data.appId);
               initFacebookSdk(data.appId);
@@ -373,27 +399,28 @@ export default function AppPage() {
           }
         })
         .catch(() => {});
-    } else if (savedAuth === 'true') {
-      // 2. Sessão corporativa/admin: apenas e-mails oficiais autorizados (nunca Facebook público)
-      const validEmails = ['reviewer@automatas.tech', 'admin@automatas.tech', 'contato@automatas.tech'];
-      if (savedEmail && validEmails.includes(savedEmail.toLowerCase())) {
-        setAuthMode('admin');
-        setIsAuthenticated(true);
-        if (savedRole) setUserRole(savedRole);
-        if (savedEmail) setEmail(savedEmail);
-      } else {
-        localStorage.removeItem('automatas_app_auth');
-        localStorage.removeItem('automatas_app_role');
-        localStorage.removeItem('automatas_app_email');
-        localStorage.removeItem('automatas_app_auditor_mode');
-        setIsAuthenticated(false);
-      }
-    }
-    if (
-      savedAuditor === 'true' ||
-      (savedEmail && (savedEmail.toLowerCase().includes('review') || savedEmail.toLowerCase().includes('meta')))
-    ) {
-      setIsAuditorMode(true);
+    } else {
+      // 2. Sessão corporativa/admin: validada exclusivamente via cookie HttpOnly assinado no servidor
+      fetch('/api/auth/session', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.authenticated && data?.user?.role === 'admin') {
+            setAuthMode('admin');
+            setIsAuthenticated(true);
+            setUserRole('admin');
+            if (data.user.email) setEmail(data.user.email);
+            setIsAuditorMode(Boolean(data.user.isAuditorMode));
+          } else {
+            localStorage.removeItem('automatas_app_auth');
+            localStorage.removeItem('automatas_app_role');
+            localStorage.removeItem('automatas_app_email');
+            localStorage.removeItem('automatas_app_auditor_mode');
+            setIsAuthenticated(false);
+          }
+        })
+        .catch(() => {
+          setIsAuthenticated(false);
+        });
     }
 
     const savedAppId = localStorage.getItem('automatas_meta_app_id') || process.env.NEXT_PUBLIC_META_APP_ID || '';
@@ -1105,6 +1132,7 @@ export default function AppPage() {
   };
 
   const handleLogout = () => {
+    fetch('/api/auth/session', { method: 'DELETE' }).catch(() => {});
     setIsAuthenticated(false);
     setAuthMode('admin');
     setProjectJwt('');
@@ -1696,8 +1724,9 @@ export default function AppPage() {
               {(
                 [
                   { id: 'real', label: 'Admin (Tudo)' },
+                  { id: 'individual', label: 'Individual (Layout Main)' },
                   { id: 'social_only', label: 'Só Redes Sociais' },
-                  { id: 'fiscal_only', label: 'Só API Fiscal' },
+                  { id: 'fiscal_only', label: 'Só API Fiscal (1 CNPJ)' },
                   { id: 'combo', label: 'Combo (Redes + Fiscal)' },
                   { id: 'stack_saas', label: 'Stack / SaaS (Tratto)' },
                 ] as const
@@ -1757,8 +1786,62 @@ export default function AppPage() {
             )}
           </div>
 
-          {/* Centro: Navegação Principal Enxuta (Projetos | Financeiro | Configurações | Contas) */}
+          {/* Centro: Navegação Principal — Layout Clássico (main + Fiscal) para Individual vs Multi-Projetos */}
           <nav className="hidden md:flex items-center gap-1 bg-zinc-900/80 border border-zinc-800 p-1 rounded-xl text-xs shrink-0">
+            {isIndividualLayout && canAccessWhatsapp && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('chat');
+                  setOpenedProject(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                  currentView === 'chat'
+                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40 font-semibold shadow-sm'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
+                }`}
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>WhatsApp</span>
+              </button>
+            )}
+
+            {isIndividualLayout && canAccessInstagram && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('instagram');
+                  setOpenedProject(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                  currentView === 'instagram'
+                    ? 'bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-500/40 font-semibold shadow-sm'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
+                }`}
+              >
+                <Instagram className="w-3.5 h-3.5" />
+                <span>Instagram</span>
+              </button>
+            )}
+
+            {isIndividualLayout && canAccessFiscal && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('fiscal');
+                  setOpenedProject(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                  currentView === 'fiscal'
+                    ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40 font-semibold shadow-sm'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>API Fiscal</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -1774,7 +1857,7 @@ export default function AppPage() {
             >
               <Layers className="w-3.5 h-3.5" />
               <span>
-                {authMode === 'client'
+                {isIndividualLayout || authMode === 'client'
                   ? 'Meu Projeto'
                   : authMode === 'agency'
                     ? 'Meus Projetos'
@@ -2018,47 +2101,56 @@ export default function AppPage() {
         {/* Dropdown Menu Mobile */}
         {isMobileMenuOpen && (
           <div className="md:hidden mt-3 pt-3 border-t border-slate-800/80 px-4 pb-2 space-y-1 bg-slate-950 animate-in fade-in slide-in-from-top-2">
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentView('chat');
-                setIsMobileMenuOpen(false);
-              }}
-              className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
-                currentView === 'chat' ? 'bg-emerald-600/25 text-emerald-200 font-semibold' : 'text-slate-200 hover:bg-slate-900'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4 text-emerald-400" />
-              <span>WhatsApp Business</span>
-            </button>
+            {isIndividualLayout && canAccessWhatsapp && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('chat');
+                  setOpenedProject(null);
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
+                  currentView === 'chat' ? 'bg-emerald-600/25 text-emerald-200 font-semibold' : 'text-slate-200 hover:bg-slate-900'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4 text-emerald-400" />
+                <span>WhatsApp Business</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentView('instagram');
-                setIsMobileMenuOpen(false);
-              }}
-              className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
-                currentView === 'instagram' ? 'bg-fuchsia-600/25 text-fuchsia-200 font-semibold' : 'text-slate-200 hover:bg-slate-900'
-              }`}
-            >
-              <Instagram className="w-4 h-4 text-fuchsia-400" />
-              <span>Instagram API</span>
-            </button>
+            {isIndividualLayout && canAccessInstagram && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('instagram');
+                  setOpenedProject(null);
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
+                  currentView === 'instagram' ? 'bg-fuchsia-600/25 text-fuchsia-200 font-semibold' : 'text-slate-200 hover:bg-slate-900'
+                }`}
+              >
+                <Instagram className="w-4 h-4 text-fuchsia-400" />
+                <span>Instagram API</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentView('fiscal');
-                setIsMobileMenuOpen(false);
-              }}
-              className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
-                currentView === 'fiscal' ? 'bg-amber-600/25 text-amber-200 font-semibold' : 'text-slate-200 hover:bg-slate-900'
-              }`}
-            >
-              <Receipt className="w-4 h-4 text-amber-400" />
-              <span>API Fiscal (NF-e / NFC-e / NFS-e)</span>
-            </button>
+            {isIndividualLayout && canAccessFiscal && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('fiscal');
+                  setOpenedProject(null);
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
+                  currentView === 'fiscal' ? 'bg-amber-600/25 text-amber-200 font-semibold' : 'text-slate-200 hover:bg-slate-900'
+                }`}
+              >
+                <Receipt className="w-4 h-4 text-amber-400" />
+                <span>API Fiscal (NF-e / NFC-e / NFS-e)</span>
+              </button>
+            )}
 
             {(isAdmin || authMode === 'agency' || authMode === 'client') && (
               <button
@@ -2576,10 +2668,19 @@ export default function AppPage() {
           </div>
         ) : currentView === 'profile' ? (
           <ClientProfilePanel
-            mode={authMode === 'client' ? 'client' : 'agency'}
+            mode={isAdmin ? 'admin' : authMode === 'client' ? 'client' : 'agency'}
             accountJwt={accountJwt}
             projectJwt={projectJwt}
-            previewAsClient={isPreviewingClient || authMode === 'admin'}
+            previewAsClient={isPreviewingClient || (isDevMode && devProfile !== 'real')}
+            allowedModules={activeModules}
+            supportsStacks={canAccessStacks}
+            privacyMode={privacyMode}
+            onTogglePrivacyMode={() => setPrivacyMode((v) => !v)}
+            isAuditorMode={isAuditorMode}
+            onToggleAuditorMode={toggleAuditorMode}
+            onOpenMetaSettings={() => setShowMetaSettingsModal(true)}
+            onOpenUsers={() => setCurrentView('users')}
+            onSimulateClientView={toggleRoleView}
             onAccountUpdated={setAgencyAccount}
             onGoToFinance={() => setCurrentView('finance')}
           />
@@ -2591,17 +2692,35 @@ export default function AppPage() {
             previewAsClient={isPreviewingClient || (isDevMode && devProfile !== 'real')}
             simulatedPlanId={
               isDevMode && devProfile !== 'real'
-                ? devProfile === 'fiscal_only'
-                  ? 'fiscal_start'
-                  : devProfile === 'social_only'
-                    ? 'omnichannel'
-                    : devProfile === 'combo'
-                      ? 'combo_pro'
-                      : 'stack_full'
+                ? devProfile === 'individual'
+                  ? 'combo_lite'
+                  : devProfile === 'fiscal_only'
+                    ? 'fiscal_start'
+                    : devProfile === 'social_only'
+                      ? 'omnichannel'
+                      : devProfile === 'combo'
+                        ? 'combo_pro'
+                        : 'stack_full'
                 : undefined
             }
             simulatedProjectsCount={totalProjectsCount}
+            simulatedIncludedProjects={devPlanMeta?.includedProjects}
             onAccountUpdated={setAgencyAccount}
+          />
+        ) : currentView === 'instagram' ? (
+          <InstagramWorkspacePanel
+            mode={authMode}
+            projectJwt={projectJwt}
+            accountJwt={accountJwt}
+            metaAppId={metaAppId}
+            onRefreshParent={fetchMessagesAndContacts}
+          />
+        ) : currentView === 'fiscal' ? (
+          <FiscalWorkspacePanel
+            mode={authMode}
+            projectJwt={projectJwt}
+            accountJwt={accountJwt}
+            fiscalOnlyMode={isFiscalOnly}
           />
         ) : currentView === 'projects' && !openedProject ? (
           <HubProjectsPanel

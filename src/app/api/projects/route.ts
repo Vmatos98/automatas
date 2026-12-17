@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchBackendInternal, requireAdminSession } from '@/lib/internalAuth';
 
-const BACKEND_URL =
-  process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || 'http://127.0.0.1:4000';
-const INTERNAL_API_KEY =
-  process.env.INTERNAL_API_KEY || 'automatas_internal_secret_key_2026';
+export async function GET(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
 
-export async function GET() {
   try {
-    const resp = await fetch(`${BACKEND_URL}/api/projects`, {
-      headers: { 'x-api-key': INTERNAL_API_KEY },
-      cache: 'no-store',
+    const resp = await fetchBackendInternal('/api/projects', {
+      method: 'GET',
+      actor: auth.session.email,
     });
     const data = await resp.json().catch(() => ({}));
     return NextResponse.json(data, { status: resp.status });
@@ -20,14 +19,14 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
-    const resp = await fetch(`${BACKEND_URL}/api/projects`, {
+    const resp = await fetchBackendInternal('/api/projects', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': INTERNAL_API_KEY,
-      },
+      actor: auth.session.email,
       body: JSON.stringify(body),
     });
     const data = await resp.json().catch(() => ({}));

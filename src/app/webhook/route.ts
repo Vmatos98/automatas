@@ -1,5 +1,7 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { timingSafeEqualString } from '@/lib/internalAuth';
 import {
   getMetaConfig,
   messagesStore,
@@ -75,12 +77,16 @@ export async function GET(request: NextRequest) {
 
   console.log('[Meta Webhook GET] Requisição de verificação recebida:', {
     mode,
-    tokenReceived: token,
-    expectedToken: verifyToken,
+    tokenReceived: token ? '***' : null,
     challenge,
   });
 
-  if (mode === 'subscribe' && token === verifyToken) {
+  if (!verifyToken) {
+    console.error('[Meta Webhook GET] META_VERIFY_TOKEN não configurado (fail-closed).');
+    return new NextResponse('Webhook verification not configured', { status: 503 });
+  }
+
+  if (mode === 'subscribe' && typeof token === 'string' && timingSafeEqualString(token, verifyToken)) {
     console.log('[Meta Webhook GET] Webhook validado com sucesso pela Meta!');
     return new Response(challenge || '', {
       status: 200,
@@ -101,7 +107,36 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const secrets = [
+      (process.env.META_APP_SECRET || '').trim(),
+      (process.env.META_INSTAGRAM_APP_SECRET || '').trim(),
+    ].filter(Boolean);
+
+    if (secrets.length === 0) {
+      console.error('[Meta Webhook POST] META_APP_SECRET não configurado (fail-closed).');
+      return NextResponse.json(
+        { error: 'Validação de assinatura do webhook não configurada.' },
+        { status: 503 }
+      );
+    }
+
+    const signatureHeader = request.headers.get('x-hub-signature-256') || '';
+    if (!signatureHeader) {
+      return NextResponse.json({ error: 'Assinatura X-Hub-Signature-256 ausente.' }, { status: 401 });
+    }
+
+    const rawText = await request.text();
+    const isValidSignature = secrets.some((secret) => {
+      const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawText, 'utf8').digest('hex');
+      return timingSafeEqualString(signatureHeader, expected);
+    });
+
+    if (!isValidSignature) {
+      console.warn('[Meta Webhook POST] Assinatura X-Hub-Signature-256 inválida.');
+      return NextResponse.json({ error: 'Assinatura da Meta inválida.' }, { status: 401 });
+    }
+
+    const body = JSON.parse(rawText);
 
     console.log('[Meta Webhook POST] Payload recebido da Meta:');
     console.log(JSON.stringify(body, null, 2));

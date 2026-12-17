@@ -332,7 +332,7 @@ export default function PrecosPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {comboPlans.map((plan) => (
                 <PlanCard key={plan.id} plan={plan} billingCycle={billingCycle} />
               ))}

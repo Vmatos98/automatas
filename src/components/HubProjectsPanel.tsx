@@ -1032,7 +1032,9 @@ export default function HubProjectsPanel({
                   listFilter === f.id
                     ? f.id === 'stacks'
                       ? 'bg-violet-600/30 text-violet-200 border border-violet-500/40'
-                      : 'bg-white text-zinc-950'
+                      : f.id === 'projects'
+                        ? 'bg-sky-500/20 text-sky-200 border border-sky-500/40'
+                        : 'bg-white text-zinc-950'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -1082,19 +1084,23 @@ export default function HubProjectsPanel({
               return (
                 <div
                   key={p.id}
-                  className={`p-5 rounded-2xl border space-y-4 transition ${
+                  className={`p-5 rounded-2xl border border-l-4 space-y-4 transition ${
                     isStack
-                      ? 'bg-zinc-950 border-violet-500/40 hover:border-violet-400/70'
-                      : 'bg-zinc-900/50 border-zinc-800 hover:border-zinc-700'
+                      ? 'bg-gradient-to-br from-violet-950/55 via-purple-950/25 to-zinc-950 border-violet-500/50 hover:border-violet-400/80 border-l-violet-500'
+                      : 'bg-gradient-to-br from-sky-950/35 via-zinc-900/75 to-zinc-950 border-sky-500/35 hover:border-sky-400/65 border-l-sky-500'
                   }`}
                 >
                   {/* Linha Principal Compacta (apenas o essencial) */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        {isStack && (
-                          <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-200 border border-violet-500/40 font-semibold">
+                        {isStack ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-violet-500/25 text-violet-200 border border-violet-400/50 font-semibold">
                             <Layers className="w-3 h-3" /> Stack Multi-Clientes
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-500/35 font-semibold">
+                            <Code2 className="w-3 h-3" /> Projeto
                           </span>
                         )}
                         <button
@@ -1165,7 +1171,7 @@ export default function HubProjectsPanel({
                           className={`text-xs px-3.5 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 cursor-pointer transition ${
                             isStack
                               ? 'bg-violet-600 hover:bg-violet-500 text-white'
-                              : 'bg-white hover:bg-zinc-200 text-zinc-950'
+                              : 'bg-sky-500 hover:bg-sky-400 text-zinc-950'
                           }`}
                         >
                           <span>{isStack ? 'Abrir Stack' : 'Abrir Projeto'}</span>

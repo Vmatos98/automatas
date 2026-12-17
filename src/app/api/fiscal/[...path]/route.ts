@@ -1,9 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  fetchBackendInternal,
+  getBackendUrl,
+  isValidResourceId,
+  requireAdminSession,
+  requireAdminStepUpIfEnabled,
+  sanitizeProxyPath,
+} from '@/lib/internalAuth';
 
-const BACKEND_URL =
-  process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || 'http://127.0.0.1:4000';
-const INTERNAL_API_KEY =
-  process.env.INTERNAL_API_KEY || 'automatas_internal_secret_key_2026';
+const ALLOWED_FISCAL_ROOTS = new Set([
+  'status',
+  'provision',
+  'rotate-key',
+  'emitters',
+  'documents',
+  'nfse',
+]);
 
 async function proxyRequest(
   request: NextRequest,
@@ -11,47 +23,73 @@ async function proxyRequest(
 ) {
   try {
     const { path } = await context.params;
-    const subPath = (path || []).join('/');
+    const subPath = sanitizeProxyPath(path, ALLOWED_FISCAL_ROOTS);
+    if (!subPath) {
+      return NextResponse.json(
+        { success: false, error: 'Caminho fiscal inválido ou não permitido.' },
+        { status: 400 }
+      );
+    }
 
     const url = new URL(request.url);
     const projectId = url.searchParams.get('projectId');
     url.searchParams.delete('projectId');
     const qs = url.searchParams.toString();
 
-    const projectJwt = request.headers.get('x-project-jwt');
-
-    let targetUrl: string;
-    const headers: Record<string, string> = {};
-
-    if (projectJwt && !projectId) {
-      targetUrl = `${BACKEND_URL}/api/hub/fiscal/${subPath}${qs ? `?${qs}` : ''}`;
-      headers['x-project-jwt'] = projectJwt;
-    } else if (projectId) {
-      targetUrl = `${BACKEND_URL}/api/projects/${encodeURIComponent(projectId)}/fiscal/${subPath}${qs ? `?${qs}` : ''}`;
-      headers['x-api-key'] = INTERNAL_API_KEY;
-    } else {
-      return NextResponse.json(
-        { success: false, error: 'Informe projectId ou header x-project-jwt.' },
-        { status: 400 }
-      );
-    }
-
+    const projectJwt = request.headers.get('x-project-jwt')?.trim() || '';
     const method = request.method;
     let body: string | undefined;
     if (!['GET', 'HEAD'].includes(method)) {
       const text = await request.text();
       if (text) {
         body = text;
-        headers['Content-Type'] = 'application/json';
       }
     }
 
-    const resp = await fetch(targetUrl, {
-      method,
-      headers,
-      body,
-      cache: 'no-store',
-    });
+    let resp: Response;
+
+    if (projectJwt && !projectId) {
+      const targetUrl = `${getBackendUrl()}/api/hub/v1/fiscal/${subPath}${qs ? `?${qs}` : ''}`;
+      const headers: Record<string, string> = { 'x-project-jwt': projectJwt };
+      if (body) headers['Content-Type'] = 'application/json';
+      resp = await fetch(targetUrl, {
+        method,
+        headers,
+        body,
+        cache: 'no-store',
+      });
+    } else if (projectId) {
+      const auth = requireAdminSession(request);
+      if (auth.errorResponse) return auth.errorResponse;
+
+      // Segurança (C6): exigir Step-Up Auth (2FA) quando ativo para upload de certificado .pfx e rotação de chave fiscal
+      if (
+        method === 'POST' &&
+        (subPath.endsWith('/certificate') || subPath === 'rotate-key')
+      ) {
+        const stepUpErr = await requireAdminStepUpIfEnabled(request, auth.session);
+        if (stepUpErr) return stepUpErr;
+      }
+
+      if (!isValidResourceId(projectId)) {
+        return NextResponse.json(
+          { success: false, error: 'projectId inválido.' },
+          { status: 400 }
+        );
+      }
+
+      const pathAndQuery = `/api/projects/${encodeURIComponent(projectId)}/fiscal/${subPath}${qs ? `?${qs}` : ''}`;
+      resp = await fetchBackendInternal(pathAndQuery, {
+        method,
+        body,
+        actor: auth.session.email,
+      });
+    } else {
+      return NextResponse.json(
+        { success: false, error: 'Informe projectId (admin autenticado) ou header x-project-jwt.' },
+        { status: 400 }
+      );
+    }
 
     const contentType = resp.headers.get('content-type') || '';
     if (contentType.includes('application/pdf')) {

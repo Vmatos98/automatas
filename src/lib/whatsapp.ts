@@ -91,12 +91,12 @@ export const messagesStore = {
 
 export const getMetaConfig = () => {
   return {
-    verifyToken: process.env.META_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN || 'automatas_meta_verify_2026',
-    accessToken: process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN || '',
-    phoneNumberId: process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_ID || '',
-    apiVersion: process.env.META_API_VERSION || 'v24.0',
-    appId: process.env.NEXT_PUBLIC_META_APP_ID || '',
-    configId: process.env.NEXT_PUBLIC_META_CONFIG_ID || '',
+    verifyToken: (process.env.META_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN || '').trim(),
+    accessToken: (process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN || '').trim(),
+    phoneNumberId: (process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_ID || '').trim(),
+    apiVersion: (process.env.META_API_VERSION || 'v24.0').trim(),
+    appId: (process.env.NEXT_PUBLIC_META_APP_ID || '').trim(),
+    configId: (process.env.NEXT_PUBLIC_META_CONFIG_ID || '').trim(),
   };
 };
 

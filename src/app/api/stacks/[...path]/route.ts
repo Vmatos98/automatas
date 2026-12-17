@@ -1,34 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  fetchBackendInternal,
+  isValidResourceId,
+  requireAdminSession,
+  sanitizeProxyPath,
+} from '@/lib/internalAuth';
 
-const BACKEND_URL =
-  process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || 'http://127.0.0.1:4000';
-const INTERNAL_API_KEY =
-  process.env.INTERNAL_API_KEY || 'automatas_internal_secret_key_2026';
+const ALLOWED_STACK_ROOTS = new Set(['tenants']);
 
 async function proxyRequest(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { path } = await context.params;
-    const subPath = (path || []).join('/');
+    const subPath = sanitizeProxyPath(path, ALLOWED_STACK_ROOTS);
+    if (!subPath) {
+      return NextResponse.json(
+        { success: false, error: 'Caminho de Stack inválido ou não permitido.' },
+        { status: 400 }
+      );
+    }
 
     const url = new URL(request.url);
     const projectId = url.searchParams.get('projectId');
     url.searchParams.delete('projectId');
     const qs = url.searchParams.toString();
 
-    if (!projectId) {
+    if (!projectId || !isValidResourceId(projectId)) {
       return NextResponse.json(
-        { success: false, error: 'Informe projectId na query string.' },
+        { success: false, error: 'Informe um projectId válido na query string.' },
         { status: 400 }
       );
     }
-
-    const targetUrl = `${BACKEND_URL}/api/projects/${encodeURIComponent(projectId)}/${subPath}${qs ? `?${qs}` : ''}`;
-    const headers: Record<string, string> = {
-      'x-api-key': INTERNAL_API_KEY,
-    };
 
     const method = request.method;
     let body: string | undefined;
@@ -36,15 +43,14 @@ async function proxyRequest(
       const text = await request.text();
       if (text) {
         body = text;
-        headers['Content-Type'] = 'application/json';
       }
     }
 
-    const resp = await fetch(targetUrl, {
+    const pathAndQuery = `/api/projects/${encodeURIComponent(projectId)}/${subPath}${qs ? `?${qs}` : ''}`;
+    const resp = await fetchBackendInternal(pathAndQuery, {
       method,
-      headers,
       body,
-      cache: 'no-store',
+      actor: auth.session.email,
     });
 
     const data = await resp.json().catch(() => ({}));

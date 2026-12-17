@@ -8,6 +8,7 @@ export type CommercialPlanId =
   | 'omnichannel'
   | 'fiscal_start'
   | 'fiscal_pro'
+  | 'combo_lite'
   | 'combo_start'
   | 'combo_pro'
   | 'stack_social'
@@ -57,6 +58,29 @@ export const CHANNEL_META: Record<
 
 export const PLANS_CATALOG: PlanCatalogItem[] = [
   // COMBOS (Meta + Fiscal)
+  {
+    id: 'combo_lite',
+    name: 'Combo Hub Lite',
+    tagline: 'Plano individual completo para 1 operação: WhatsApp, Instagram e API Fiscal.',
+    category: 'combo',
+    channels: ['whatsapp', 'instagram', 'fiscal'],
+    badge: 'Individual',
+    monthly: 49,
+    yearlyMonthly: 39,
+    yearlyTotal: 468,
+    quotaPrimary: 'Até 2 WhatsApp + 1 Instagram + 200 notas/mês',
+    quotaSecondary: '1 projeto • 1 CNPJ incluso',
+    extraRule: 'Número WhatsApp ou projeto/CNPJ extra +R$ 15/mês (R$ 12 anual) • R$ 0,09/nota excedente',
+    savingsNote: 'Layout direto simplificado para operação própria',
+    features: [
+      'Até 2 números WhatsApp Business Cloud + Coexistência (adicional por número extra)',
+      '1 conta Instagram Business (Direct, comentários e Reels)',
+      '200 notas/mês (NF-e 55, NFC-e 65 e NFS-e Padrão Nacional IBS/CBS)',
+      'Envie DANFE / DANFSe PDF direto no WhatsApp no mesmo painel',
+      'Cofre AES-256-GCM para Certificado A1 + guarda XML 5 anos',
+    ],
+    ctaLabel: 'Começar com Combo Lite',
+  },
   {
     id: 'combo_start',
     name: 'Combo Hub Start',

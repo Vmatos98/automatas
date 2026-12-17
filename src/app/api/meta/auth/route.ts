@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getMetaConfig } from '@/lib/whatsapp';
+import { fetchBackendInternal, requireAdminSession } from '@/lib/internalAuth';
 
-const BACKEND_URL = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL;
-const INTERNAL_API_KEY =
-  process.env.INTERNAL_API_KEY || 'gcYQtZJb6nADOf5ob5QK9S0WgYUmSAq3HynjfWTlg8gQ0W9jqn';
+const HAS_BACKEND_URL = Boolean(process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL);
 
 export interface CoexistenceSyncState {
   contactsSynced: boolean;
@@ -225,15 +224,18 @@ async function triggerCoexistenceSyncLocal(
  * GET /api/meta/auth
  * Retorna todas as contas/números WhatsApp conectados (da VPS em produção ou SQLite local)
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   const appId = process.env.NEXT_PUBLIC_META_APP_ID || '';
   const configId = process.env.NEXT_PUBLIC_META_CONFIG_ID || '';
 
-  if (BACKEND_URL) {
+  if (HAS_BACKEND_URL) {
     try {
-      const backendRes = await fetch(`${BACKEND_URL}/api/meta/auth`, {
-        headers: { 'x-api-key': INTERNAL_API_KEY },
-        cache: 'no-store',
+      const backendRes = await fetchBackendInternal('/api/meta/auth', {
+        method: 'GET',
+        actor: auth.session.email,
       });
       if (backendRes.ok) {
         const backendData = await backendRes.json();
@@ -291,6 +293,9 @@ export async function GET() {
  * Recebe o resultado do Embedded Signup e persiste no backend dedicado (VPS) + fallback local
  */
 export async function POST(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const {
@@ -353,14 +358,11 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Repassar ao backend dedicado na VPS (fonte oficial em produção)
-    if (BACKEND_URL) {
+    if (HAS_BACKEND_URL) {
       try {
-        const backendRes = await fetch(`${BACKEND_URL}/api/meta/auth`, {
+        const backendRes = await fetchBackendInternal('/api/meta/auth', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': INTERNAL_API_KEY,
-          },
+          actor: auth.session.email,
           body: JSON.stringify({
             ...body,
             appId,
@@ -554,6 +556,9 @@ export async function POST(request: NextRequest) {
  * Dispara sincronização manual da Coexistência (janela de 24h)
  */
 export async function PATCH(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const { action, phoneNumberId } = body;
@@ -562,14 +567,11 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Ação não suportada.' }, { status: 400 });
     }
 
-    if (BACKEND_URL) {
+    if (HAS_BACKEND_URL) {
       try {
-        const backendRes = await fetch(`${BACKEND_URL}/api/meta/auth`, {
+        const backendRes = await fetchBackendInternal('/api/meta/auth', {
           method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': INTERNAL_API_KEY,
-          },
+          actor: auth.session.email,
           body: JSON.stringify({ action, phoneNumberId }),
         });
         const backendData = await backendRes.json().catch(() => ({}));
