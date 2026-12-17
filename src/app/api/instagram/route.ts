@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-const BACKEND_URL =
-  process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || 'http://127.0.0.1:4000';
-const INTERNAL_API_KEY =
-  process.env.INTERNAL_API_KEY || 'automatas_internal_secret_key_2026';
+import { fetchBackendInternal, requireAdminSession } from '@/lib/internalAuth';
 
 export async function GET(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const scope = request.nextUrl.searchParams.get('scope') || 'overview';
     const igUserId = request.nextUrl.searchParams.get('igUserId') || '';
@@ -14,9 +13,9 @@ export async function GET(request: NextRequest) {
       scope === 'insights'
         ? `/api/projects/instagram/insights${qs}`
         : `/api/projects/instagram/overview${qs}`;
-    const resp = await fetch(`${BACKEND_URL}${endpoint}`, {
-      headers: { 'x-api-key': INTERNAL_API_KEY },
-      cache: 'no-store',
+    const resp = await fetchBackendInternal(endpoint, {
+      method: 'GET',
+      actor: auth.session.email,
     });
     const data = await resp.json().catch(() => ({}));
     return NextResponse.json(
@@ -26,7 +25,7 @@ export async function GET(request: NextRequest) {
         instagramConfigId:
           data.instagramConfigId ||
           process.env.NEXT_PUBLIC_META_IG_CONFIG_ID ||
-          '2221685615392715',
+          '',
       },
       { status: resp.status }
     );
@@ -37,6 +36,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const action = String(body.action || 'onboard');
@@ -48,12 +50,9 @@ export async function POST(request: NextRequest) {
     };
     const path = map[action] || map.onboard;
 
-    const resp = await fetch(`${BACKEND_URL}${path}`, {
+    const resp = await fetchBackendInternal(path, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': INTERNAL_API_KEY,
-      },
+      actor: auth.session.email,
       body: JSON.stringify(body),
     });
     const data = await resp.json().catch(() => ({}));
@@ -65,14 +64,17 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const eventId = request.nextUrl.searchParams.get('eventId') || '';
     if (eventId) {
-      const resp = await fetch(
-        `${BACKEND_URL}/api/projects/instagram/events/${encodeURIComponent(eventId)}`,
+      const resp = await fetchBackendInternal(
+        `/api/projects/instagram/events/${encodeURIComponent(eventId)}`,
         {
           method: 'DELETE',
-          headers: { 'x-api-key': INTERNAL_API_KEY },
+          actor: auth.session.email,
         }
       );
       const data = await resp.json().catch(() => ({}));
@@ -83,11 +85,11 @@ export async function DELETE(request: NextRequest) {
     if (!igUserId) {
       return NextResponse.json({ success: false, error: 'igUserId ou eventId é obrigatório.' }, { status: 400 });
     }
-    const resp = await fetch(
-      `${BACKEND_URL}/api/projects/instagram/accounts/${encodeURIComponent(igUserId)}`,
+    const resp = await fetchBackendInternal(
+      `/api/projects/instagram/accounts/${encodeURIComponent(igUserId)}`,
       {
         method: 'DELETE',
-        headers: { 'x-api-key': INTERNAL_API_KEY },
+        actor: auth.session.email,
       }
     );
     const data = await resp.json().catch(() => ({}));

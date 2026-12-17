@@ -41,8 +41,8 @@ export async function POST(request: NextRequest) {
         maskedTarget: result.maskedTarget,
         protocol: result.protocol,
         expiresInSeconds: result.expiresInSeconds,
-        // Em ambiente de teste/desenvolvimento ou homologação, expor debugCode para facilitar testes
-        debugCode: result.debugCode,
+        // Apenas fora de produção expor debugCode para testes locais
+        ...(process.env.NODE_ENV !== 'production' ? { debugCode: result.debugCode } : {}),
       });
     }
 

@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { fetchBackendInternal, requireAdminSession } from '@/lib/internalAuth';
 
-const BACKEND_URL = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL;
-const INTERNAL_API_KEY =
-  process.env.INTERNAL_API_KEY || 'gcYQtZJb6nADOf5ob5QK9S0WgYUmSAq3HynjfWTlg8gQ0W9jqn';
+const HAS_BACKEND_URL = Boolean(process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL);
 
 export interface AdminUser {
   id: string;
@@ -22,24 +21,29 @@ export interface AdminUser {
  * Retorna lista de usuários e estatísticas para o painel administrativo
  */
 export async function GET(request: NextRequest) {
+  const auth = requireAdminSession(request, { allowAuditor: true });
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { searchParams } = new URL(request.url);
     const filter = searchParams.get('filter') || 'all'; // 'all' | 'active' | 'leads' | 'whatsapp' | 'deleted'
     const search = (searchParams.get('q') || '').trim().toLowerCase();
     const isAuditor =
+      auth.session.isAuditorMode ||
       request.headers.get('x-auditor-mode') === 'true' ||
       searchParams.get('auditor') === 'true';
 
-    // Em produção (fora do modo auditoria), busca diretamente no SQLite persistente da VPS
-    if (!isAuditor && BACKEND_URL) {
+    // Em produção (fora do modo auditoria), busca diretamente no banco persistente do backend
+    if (!isAuditor && HAS_BACKEND_URL) {
       try {
         const backendParams = new URLSearchParams();
         if (filter !== 'all') backendParams.set('filter', filter);
         if (search) backendParams.set('q', search);
+        const qs = backendParams.toString();
 
-        const backendRes = await fetch(`${BACKEND_URL}/api/users?${backendParams.toString()}`, {
-          headers: { 'x-api-key': INTERNAL_API_KEY },
-          cache: 'no-store',
+        const backendRes = await fetchBackendInternal(`/api/users${qs ? `?${qs}` : ''}`, {
+          method: 'GET',
+          actor: auth.session.email,
         });
         if (backendRes.ok) {
           const backendData = await backendRes.json();
@@ -131,6 +135,9 @@ export async function GET(request: NextRequest) {
  * Cadastro manual de novo usuário/lead pelo administrador
  */
 export async function POST(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const { name, email, phone, source = 'manual_admin' } = body;
@@ -139,14 +146,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Nome é obrigatório.' }, { status: 400 });
     }
 
-    if (BACKEND_URL) {
+    if (HAS_BACKEND_URL) {
       try {
-        const backendRes = await fetch(`${BACKEND_URL}/api/users`, {
+        const backendRes = await fetchBackendInternal('/api/users', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': INTERNAL_API_KEY,
-          },
+          actor: auth.session.email,
           body: JSON.stringify(body),
         });
         if (backendRes.ok) {
@@ -192,6 +196,9 @@ export async function POST(request: NextRequest) {
  * Atualiza status (ex: bloquear, ativar) ou dados do usuário
  */
 export async function PATCH(request: NextRequest) {
+  const auth = requireAdminSession(request);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const { id, status, name, email, phone } = body;
@@ -200,14 +207,11 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'ID do usuário é obrigatório.' }, { status: 400 });
     }
 
-    if (BACKEND_URL) {
+    if (HAS_BACKEND_URL) {
       try {
-        const backendRes = await fetch(`${BACKEND_URL}/api/users`, {
+        const backendRes = await fetchBackendInternal('/api/users', {
           method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': INTERNAL_API_KEY,
-          },
+          actor: auth.session.email,
           body: JSON.stringify(body),
         });
         if (backendRes.ok) {
@@ -261,6 +265,9 @@ export async function PATCH(request: NextRequest) {
  * Exclusão definitiva ou expurgo de dados LGPD
  */
 export async function DELETE(request: NextRequest) {
+  const auth = requireAdminSession(request, { allowAuditor: true });
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -270,6 +277,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     const isAuditor =
+      auth.session.isAuditorMode ||
       request.headers.get('x-auditor-mode') === 'true' ||
       searchParams.get('auditor') === 'true';
 
@@ -281,11 +289,11 @@ export async function DELETE(request: NextRequest) {
       });
     }
 
-    if (!isAuditor && BACKEND_URL) {
+    if (!isAuditor && HAS_BACKEND_URL) {
       try {
-        const backendRes = await fetch(`${BACKEND_URL}/api/users?id=${encodeURIComponent(id)}`, {
+        const backendRes = await fetchBackendInternal(`/api/users?id=${encodeURIComponent(id)}`, {
           method: 'DELETE',
-          headers: { 'x-api-key': INTERNAL_API_KEY },
+          actor: auth.session.email,
         });
         if (backendRes.ok) {
           const data = await backendRes.json();

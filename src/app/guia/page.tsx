@@ -12,7 +12,9 @@ import {
   ExternalLink,
   Instagram,
   KeyRound,
+  Layers,
   MessageSquare,
+  Receipt,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -212,6 +214,157 @@ app.post('/api/webhook/instagram', express.raw({ type: 'application/json' }), (r
 
 Implemente os serviços do Instagram e o receptor de webhook na nossa aplicação seguindo exatamente este contrato.`;
 
+const STACKS_LLM_PROMPT_MD = `# Integração Automatas Hub — Stacks Multi-Tenant (SaaS)
+
+Você é um agente de desenvolvimento integrando uma plataforma SaaS multi-cliente (ex.: barbearias, clínicas, delivery, ERPs) com a **Automatas Stack API** (\`automatas.tech\`).
+
+## 1. Arquitetura Multi-Tenant (1 API Key Master + 1 Webhook Único)
+- **1 API Key Master (\`aut_live_...\`):** Usada pelo backend do SaaS no header \`x-api-key: aut_live_SUA_MASTER_KEY\` para gerenciar todos os clientes (tenants) e disparar mensagens/notas em nome de qualquer cliente.
+- **Mini-projetos (Tenants):** Cada cliente do seu SaaS é um tenant dentro da Stack (\`POST /api/hub/tenants\`), com \`externalId\` (ID do cliente no seu banco) e um \`connectJwt\` isolado.
+- **Onboarding isolado (\`/conectar\`):** Cada cliente final abre \`https://automatas.tech/conectar?token=TENANT_CONNECT_JWT&channel=whatsapp\` (ou \`instagram\`). Ao finalizar o Embedded Signup da Meta, o Hub vincula automaticamente o \`phoneNumberId\` / \`igUserId\` ao tenant.
+- **Envio por \`tenantId\` ou \`externalId\`:** Ao enviar mensagens com a API Key Master, basta informar \`tenantId\` ou \`externalId\` no body (ou no header \`X-Automatas-Tenant-Id\`). O Hub resolve o número/conta do tenant automaticamente e bloqueia envios se o tenant estiver \`paused\`.
+- **1 Webhook Único com Roteamento Automático:** Todas as mensagens recebidas chegam na mesma URL do seu SaaS com os headers:
+  - \`X-Automatas-Signature: sha256=HMAC_HEX\` (assinado com \`AUTOMATAS_WEBHOOK_SECRET\`)
+  - \`X-Automatas-Channel: whatsapp | instagram\`
+  - \`X-Automatas-Tenant-Id: ten_...\`
+  - \`X-Automatas-Tenant-Slug: barbearia-x\`
+  - \`X-Automatas-Tenant-External-Id: ID_NO_SEU_BANCO\` (se informado na criação do tenant)
+
+## 2. Base URL e Headers
+- **Base URL:** \`https://api.automatas.tech/api/hub\`
+- **Headers:**
+  - \`Content-Type: application/json\`
+  - \`x-api-key: aut_live_SUA_MASTER_KEY\`
+
+## 3. Gerenciar Tenants (Clientes do SaaS)
+
+### 3.1 Criar Tenant — \`POST /api/hub/tenants\`
+\`\`\`json
+{
+  "name": "Barbearia Central",
+  "externalId": "tenant_uuid_no_seu_banco"
+}
+\`\`\`
+Retorna \`tenant.id\`, \`tenant.slug\`, \`tenant.externalId\` e \`tenant.connectJwt\`.
+
+### 3.2 Listar Tenants — \`GET /api/hub/tenants\`
+Retorna \`activeCount\`, \`totalCount\` e a lista \`tenants[]\` (com \`phoneNumberId\`, \`igUserId\`, \`fiscalEmitterId\`, \`status\` e \`connectJwt\`).
+
+### 3.3 Pausar / Reativar / Atualizar Tenant — \`PATCH /api/hub/tenants/:tenantId\`
+\`\`\`json
+{
+  "status": "paused"
+}
+\`\`\`
+Tenants com \`status: "paused"\` têm envios bloqueados (HTTP 403) e não recebem encaminhamento de webhook.
+
+### 3.4 Remover Tenant — \`DELETE /api/hub/tenants/:tenantId\`
+
+## 4. Conectar WhatsApp ou Instagram do Cliente Final (Frontend Popup)
+\`\`\`js
+const popupUrl = \`https://automatas.tech/conectar?token=\${encodeURIComponent(tenant.connectJwt)}&channel=whatsapp\`;
+window.open(popupUrl, 'automatas_connect', 'width=540,height=740,scrollbars=yes');
+
+window.addEventListener('message', (event) => {
+  if (event.origin !== 'https://automatas.tech') return;
+  if (event.data?.type === 'AUTOMATAS_HUB_CONNECTED') {
+    // O Hub já vinculou phoneNumberId / igUserId ao tenant automaticamente
+    console.log('Tenant conectado:', event.data.payload);
+  }
+});
+\`\`\`
+
+## 5. Enviar Mensagens em Nome de um Tenant (API Key Master)
+
+### 5.1 WhatsApp Texto — \`POST /api/hub/messages/send\`
+\`\`\`json
+{
+  "externalId": "tenant_uuid_no_seu_banco",
+  "to": "5511999999999",
+  "text": "Olá! Seu agendamento foi confirmado."
+}
+\`\`\`
+*(Também aceita \`"tenantId": "ten_..."\` ou header \`X-Automatas-Tenant-Id\` em \`/messages/send\`, \`/messages/media\`, \`/messages/template\`, \`/media/upload\`, \`/instagram/dm\` e \`/instagram/comments/reply\`.)*
+
+### 5.2 WhatsApp Mídia / PDF (até 5 MB base64 ou link HTTPS) — \`POST /api/hub/messages/media\`
+\`\`\`json
+{
+  "externalId": "tenant_uuid_no_seu_banco",
+  "to": "5511999999999",
+  "type": "document",
+  "mediaUrl": "https://seu-saas.com/recibos/1042.pdf",
+  "filename": "recibo-1042.pdf"
+}
+\`\`\`
+
+### 5.3 Instagram Direct (DM) — \`POST /api/hub/instagram/dm\`
+\`\`\`json
+{
+  "externalId": "tenant_uuid_no_seu_banco",
+  "recipientId": "IGSID_DO_CLIENTE",
+  "text": "Oi! Confirmamos seu horário."
+}
+\`\`\`
+
+## 6. Receber Webhooks no Backend do SaaS (Node.js / Express)
+\`\`\`js
+import crypto from 'crypto';
+import express from 'express';
+
+app.post('/api/webhook/automatas', express.raw({ type: 'application/json' }), (req, res) => {
+  const sig = req.headers['x-automatas-signature'];
+  const expected = 'sha256=' + crypto
+    .createHmac('sha256', process.env.AUTOMATAS_WEBHOOK_SECRET)
+    .update(req.body)
+    .digest('hex');
+
+  if (sig !== expected) return res.status(401).send('Assinatura inválida');
+
+  const channel = req.headers['x-automatas-channel']; // 'whatsapp' | 'instagram'
+  const tenantId = req.headers['x-automatas-tenant-id'];
+  const externalId = req.headers['x-automatas-tenant-external-id'];
+  const payload = JSON.parse(req.body.toString('utf8'));
+
+  // Roteie internamente no seu SaaS usando externalId ou tenantId
+  console.log({ channel, tenantId, externalId });
+  return res.sendStatus(200);
+});
+\`\`\`
+
+## 7. Checklist de Implementação no SaaS
+1. Armazene \`AUTOMATAS_API_KEY\` (Master Key da Stack) e \`AUTOMATAS_WEBHOOK_SECRET\` no \`.env\` do backend.
+2. Ao criar/ativar um cliente no seu SaaS, chame \`POST /api/hub/tenants\` passando \`externalId\` e salve \`tenant.id\` e \`tenant.connectJwt\`.
+3. Exiba botão "Conectar WhatsApp / Instagram" no painel do cliente abrindo \`/conectar?token=connectJwt\`.
+4. Use sempre a mesma Master Key passando \`externalId\` (ou \`tenantId\`) para disparar mensagens.
+5. Configure 1 único endpoint de webhook validando \`X-Automatas-Signature\` e roteando pelo header \`X-Automatas-Tenant-External-Id\`.
+`;
+
+const FISCAL_LLM_PROMPT_MD = `# Integração Automatas Hub — API Fiscal (NF-e, NFC-e & NFS-e Nacional IBS/CBS)
+
+Você é um agente de desenvolvimento integrando um sistema/ERP/SaaS com a **Automatas Fiscal API** (\`automatas.tech\`), usando a mesma API Key (\`x-api-key: aut_live_...\`) do Hub.
+
+## 1. Base URL e Autenticação
+- **Base URL:** \`https://api.automatas.tech/api/hub/fiscal\`
+- **Headers:**
+  - \`Content-Type: application/json\`
+  - \`x-api-key: aut_live_SUA_API_KEY\`
+
+## 2. Fluxo Completo de Emissão Fiscal
+1. **Status / Provisionamento:** \`GET /status\` e \`POST /provision\`
+2. **Cadastrar Emitente (CNPJ):** \`POST /emitters\` (suporta múltiplos CNPJs na mesma Stack)
+3. **Enviar Certificado A1 (.pfx em base64):** \`POST /emitters/:emitterId/certificate\` (validado em memória e armazenado em Cofre AES-256-GCM)
+4. **Configurar Numeração/Série:** \`PUT /emitters/:emitterId/sequences\`
+5. **Emitir NF-e (55) / NFC-e (65):** \`POST /documents\`
+6. **Emitir NFS-e Padrão Nacional (IBS/CBS):** \`POST /nfse\`
+7. **Baixar DANFE / DANFCE / DANFSe PDF:** \`GET /documents/:docId/pdf\`
+8. **Obter XML autorizado (guarda 5 anos):** \`GET /documents/:docId/xml\`
+9. **Cancelar documento:** \`POST /documents/:docId/cancel\`
+10. **Sincronizar DF-e (XMLs de compra SEFAZ):** \`POST /emitters/:emitterId/dfe/sync\`
+
+## 3. Dica de Integração Combo (Fiscal + WhatsApp)
+Após emitir uma nota (\`POST /api/hub/fiscal/documents\` ou \`/nfse\`), use o PDF gerado e dispare direto no WhatsApp do cliente usando a mesma \`x-api-key\` em \`POST /api/hub/messages/media\` (\`type: "document"\`).
+`;
+
 function CodeBlock({
   id,
   title,
@@ -250,7 +403,7 @@ function CodeBlock({
 }
 
 export default function GuiaImplementacaoPage() {
-  const [channel, setChannel] = useState<'whatsapp' | 'instagram'>('whatsapp');
+  const [channel, setChannel] = useState<'whatsapp' | 'instagram' | 'stacks' | 'fiscal'>('whatsapp');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyText = (text: string, id: string) => {
@@ -352,54 +505,86 @@ export default function GuiaImplementacaoPage() {
         </section>
 
         {/* Resumo para LLM / Agente de IA (.md) */}
-        <section className="p-4 rounded-2xl bg-blue-950/20 border border-blue-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <section className="p-5 rounded-2xl bg-blue-950/20 border border-blue-500/30 space-y-4">
           <div className="space-y-1">
             <div className="text-xs font-bold text-blue-300 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4" />
-              Resumo para LLM / Agente de IA (.md)
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>Resumo para LLM / Agente de IA (.md)</span>
             </div>
             <p className="text-xs text-slate-300">
               Copie um prompt em Markdown com o resumo da arquitetura (Token, API Key, Webhook) e todos os endpoints prontos para colar no seu agente de IA.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <button
               type="button"
               onClick={() => copyText(WHATSAPP_LLM_PROMPT_MD, 'llm_whatsapp_md')}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               {copiedId === 'llm_whatsapp_md' ? (
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : (
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>
                 {copiedId === 'llm_whatsapp_md'
-                  ? 'Markdown WhatsApp Copiado!'
-                  : 'Copiar Resumo LLM — WhatsApp (.md)'}
+                  ? 'WhatsApp Copiado!'
+                  : 'WhatsApp (.md)'}
               </span>
             </button>
             <button
               type="button"
               onClick={() => copyText(INSTAGRAM_LLM_PROMPT_MD, 'llm_instagram_md')}
-              className="px-3.5 py-2 rounded-xl bg-fuchsia-600/20 hover:bg-fuchsia-600/30 border border-fuchsia-500/40 text-xs font-semibold text-fuchsia-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3.5 py-2.5 rounded-xl bg-fuchsia-600/20 hover:bg-fuchsia-600/30 border border-fuchsia-500/40 text-xs font-semibold text-fuchsia-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               {copiedId === 'llm_instagram_md' ? (
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : (
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>
                 {copiedId === 'llm_instagram_md'
-                  ? 'Markdown Instagram Copiado!'
-                  : 'Copiar Resumo LLM — Instagram (.md)'}
+                  ? 'Instagram Copiado!'
+                  : 'Instagram (.md)'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => copyText(STACKS_LLM_PROMPT_MD, 'llm_stacks_md')}
+              className="px-3.5 py-2.5 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-xs font-semibold text-violet-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              {copiedId === 'llm_stacks_md' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {copiedId === 'llm_stacks_md'
+                  ? 'Stacks Copiado!'
+                  : 'Stacks SaaS (.md)'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => copyText(FISCAL_LLM_PROMPT_MD, 'llm_fiscal_md')}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-xs font-semibold text-amber-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              {copiedId === 'llm_fiscal_md' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {copiedId === 'llm_fiscal_md'
+                  ? 'API Fiscal Copiado!'
+                  : 'API Fiscal (.md)'}
               </span>
             </button>
           </div>
         </section>
 
-        {/* Seletor WhatsApp / Instagram */}
-        <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 w-fit">
+        {/* Seletor de Guias */}
+        <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 w-fit">
           <button
             type="button"
             onClick={() => setChannel('whatsapp')}
@@ -410,7 +595,7 @@ export default function GuiaImplementacaoPage() {
             }`}
           >
             <Smartphone className="w-4 h-4" />
-            <span>Guia WhatsApp Cloud API</span>
+            <span>Guia WhatsApp Cloud</span>
           </button>
           <button
             type="button"
@@ -423,6 +608,30 @@ export default function GuiaImplementacaoPage() {
           >
             <Instagram className="w-4 h-4" />
             <span>Guia Instagram API</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setChannel('stacks')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              channel === 'stacks'
+                ? 'bg-violet-600 text-white shadow-lg shadow-violet-950/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            <span>Guia Stacks SaaS</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setChannel('fiscal')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              channel === 'fiscal'
+                ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-950/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Receipt className="w-4 h-4" />
+            <span>Guia API Fiscal</span>
           </button>
         </div>
 
@@ -781,6 +990,189 @@ window.addEventListener('message', (event) => {
   }
   return res.sendStatus(200);
 });`}
+              />
+            </section>
+          </div>
+        )}
+
+        {/* ===================== STACKS SAAS (MULTI-TENANT) ===================== */}
+        {channel === 'stacks' && (
+          <div className="space-y-6">
+            <section className="p-5 rounded-2xl bg-violet-950/20 border border-violet-500/35 space-y-2">
+              <div className="flex items-center gap-2 text-violet-300 font-bold text-sm">
+                <Layers className="w-4 h-4" />
+                Arquitetura Stack Multi-Tenant (1 API Key Master + 1 Webhook Único)
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Ideal para plataformas SaaS (ex.: Tratto, barbearias, clínicas, delivery). Você usa <strong>1 única API Key Master</strong> para criar mini-projetos (tenants) sob demanda, cada cliente conecta o próprio número/IG via <code className="text-violet-300">connectJwt</code> isolado e todos os webhooks chegam com <code className="text-violet-300">X-Automatas-Tenant-Id</code> e <code className="text-violet-300">X-Automatas-Tenant-External-Id</code>.
+              </p>
+            </section>
+
+            {/* Passo 1: Criar Tenant */}
+            <section className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
+              <div className="flex items-center gap-2 text-violet-300 font-bold text-sm">
+                <KeyRound className="w-4 h-4" />
+                Passo 1 — Provisionar Cliente (Tenant) via API Key Master
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Quando um novo estabelecimento se cadastrar no seu SaaS, chame <code className="text-violet-300">POST /api/hub/tenants</code> passando o <code className="text-violet-300">externalId</code> (ID dele no seu banco). Guarde o <code className="text-violet-300">tenant.id</code> e o <code className="text-violet-300">tenant.connectJwt</code>.
+              </p>
+              <CodeBlock
+                id="stack_create_tenant"
+                title="POST https://api.automatas.tech/api/hub/tenants"
+                copiedId={copiedId}
+                onCopy={copyText}
+                code={`curl -X POST https://api.automatas.tech/api/hub/tenants \\
+  -H "Content-Type: application/json" \\
+  -H "x-api-key: aut_live_SUA_MASTER_KEY" \\
+  -d '{
+    "name": "Barbearia Central",
+    "externalId": "barbearia_uuid_123"
+  }'
+
+// Resposta:
+// {
+//   "success": true,
+//   "tenant": {
+//     "id": "ten_a1b2c3d4e5f6",
+//     "slug": "barbearia-central",
+//     "externalId": "barbearia_uuid_123",
+//     "status": "active",
+//     "connectJwt": "eyJhbGciOiJIUzI1NiIs..."
+//   }
+// }`}
+              />
+            </section>
+
+            {/* Passo 2: Popup /conectar isolado */}
+            <section className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
+              <div className="flex items-center gap-2 text-blue-300 font-bold text-sm">
+                <ShieldCheck className="w-4 h-4" />
+                Passo 2 — Cliente Conecta WhatsApp / Instagram com connectJwt Isolado
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                No painel do seu SaaS, abra o popup oficial <code className="text-blue-300">/conectar</code> usando o <code className="text-blue-300">connectJwt</code> daquele tenant. Ao finalizar o Embedded Signup da Meta, o Hub vincula automaticamente o <code className="text-blue-300">phoneNumberId</code> / <code className="text-blue-300">igUserId</code> ao tenant.
+              </p>
+              <CodeBlock
+                id="stack_connect_popup"
+                title="Frontend do SaaS — Abrir Popup Isolado do Cliente"
+                copiedId={copiedId}
+                onCopy={copyText}
+                code={`const url = \`https://automatas.tech/conectar?token=\${encodeURIComponent(tenant.connectJwt)}&channel=whatsapp\`;
+window.open(url, 'automatas_connect', 'width=540,height=740,scrollbars=yes');
+
+window.addEventListener('message', (event) => {
+  if (event.origin !== 'https://automatas.tech') return;
+  if (event.data?.type === 'AUTOMATAS_HUB_CONNECTED') {
+    console.log('Cliente conectado com sucesso:', event.data.payload);
+  }
+});`}
+              />
+            </section>
+
+            {/* Passo 3: Enviar em nome do Tenant */}
+            <section className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
+              <div className="flex items-center gap-2 text-emerald-300 font-bold text-sm">
+                <MessageSquare className="w-4 h-4" />
+                Passo 3 — Enviar Mensagens passando externalId ou tenantId
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Use sempre a mesma <code className="text-emerald-300">x-api-key</code> Master da Stack e informe <code className="text-emerald-300">externalId</code> ou <code className="text-emerald-300">tenantId</code> no payload (funciona em <code className="text-emerald-300">/messages/send</code>, <code className="text-emerald-300">/messages/media</code>, <code className="text-emerald-300">/messages/template</code>, <code className="text-emerald-300">/instagram/dm</code> e <code className="text-emerald-300">/instagram/comments/reply</code>).
+              </p>
+              <CodeBlock
+                id="stack_send_msg"
+                title="POST https://api.automatas.tech/api/hub/messages/send"
+                copiedId={copiedId}
+                onCopy={copyText}
+                code={`curl -X POST https://api.automatas.tech/api/hub/messages/send \\
+  -H "Content-Type: application/json" \\
+  -H "x-api-key: aut_live_SUA_MASTER_KEY" \\
+  -d '{
+    "externalId": "barbearia_uuid_123",
+    "to": "5511999999999",
+    "text": "Olá! Lembrando do seu horário hoje às 15h na Barbearia Central."
+  }'`}
+              />
+            </section>
+
+            {/* Passo 4: Webhook único com X-Automatas-Tenant-Id */}
+            <section className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
+              <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
+                <Webhook className="w-4 h-4" />
+                Passo 4 — Receber Eventos no Webhook Único com Roteamento por Tenant
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Cadastre 1 única URL de webhook na Stack. Todos os eventos chegam assinados com <code className="text-amber-300">X-Automatas-Signature</code> e identificados pelos headers <code className="text-violet-300">X-Automatas-Tenant-Id</code>, <code className="text-violet-300">X-Automatas-Tenant-Slug</code> e <code className="text-violet-300">X-Automatas-Tenant-External-Id</code>. Tenants pausados (<code className="text-amber-300">PATCH /tenants/:id</code>) param de receber webhooks automaticamente.
+              </p>
+              <CodeBlock
+                id="stack_webhook_node"
+                title="Node.js / Express — Webhook Multi-Tenant da Stack"
+                copiedId={copiedId}
+                onCopy={copyText}
+                code={`app.post('/api/webhook/automatas', express.raw({ type: 'application/json' }), (req, res) => {
+  const sig = req.headers['x-automatas-signature'];
+  const expected = 'sha256=' + crypto
+    .createHmac('sha256', process.env.AUTOMATAS_WEBHOOK_SECRET)
+    .update(req.body)
+    .digest('hex');
+
+  if (sig !== expected) return res.status(401).send('Assinatura inválida');
+
+  const channel = req.headers['x-automatas-channel']; // 'whatsapp' | 'instagram'
+  const tenantId = req.headers['x-automatas-tenant-id'];
+  const externalId = req.headers['x-automatas-tenant-external-id'];
+  const payload = JSON.parse(req.body.toString('utf8'));
+
+  console.log('Evento para cliente do SaaS:', { channel, tenantId, externalId });
+  return res.sendStatus(200);
+});`}
+              />
+            </section>
+          </div>
+        )}
+
+        {/* ===================== API FISCAL ===================== */}
+        {channel === 'fiscal' && (
+          <div className="space-y-6">
+            <section className="p-5 rounded-2xl bg-amber-950/20 border border-amber-500/35 space-y-2">
+              <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
+                <Receipt className="w-4 h-4" />
+                Automatas Fiscal API (NF-e 55, NFC-e 65 &amp; NFS-e Padrão Nacional IBS/CBS)
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Usa exatamente a mesma <code className="text-amber-300">x-api-key</code> do projeto ou Stack em <code className="text-amber-300">https://api.automatas.tech/api/hub/fiscal/*</code>. Certificados A1 são validados em memória e guardados em cofre AES-256-GCM.
+              </p>
+            </section>
+
+            <section className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
+              <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
+                <Code2 className="w-4 h-4" />
+                Principais Endpoints Fiscais
+              </div>
+              <CodeBlock
+                id="fiscal_endpoints"
+                title="Base URL: https://api.automatas.tech/api/hub/fiscal"
+                copiedId={copiedId}
+                onCopy={copyText}
+                code={`# 1. Cadastrar Emitente (CNPJ)
+POST /api/hub/fiscal/emitters
+
+# 2. Subir Certificado A1 (.pfx base64)
+POST /api/hub/fiscal/emitters/:emitterId/certificate
+
+# 3. Emitir NF-e (55) ou NFC-e (65)
+POST /api/hub/fiscal/documents
+
+# 4. Emitir NFS-e Padrão Nacional (IBS/CBS)
+POST /api/hub/fiscal/nfse
+
+# 5. Baixar DANFE / DANFCE / DANFSe PDF ou XML (guarda 5 anos)
+GET  /api/hub/fiscal/documents/:docId/pdf
+GET  /api/hub/fiscal/documents/:docId/xml
+
+# 6. Cancelar documento ou sincronizar DF-e (XMLs de compras SEFAZ)
+POST /api/hub/fiscal/documents/:docId/cancel
+POST /api/hub/fiscal/emitters/:emitterId/dfe/sync`}
               />
             </section>
           </div>

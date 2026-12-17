@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getMetaConfig, messagesStore, sendWhatsAppTextMessage } from '@/lib/whatsapp';
 import { db } from '@/lib/db';
+import { fetchBackendInternal, requireAdminSession } from '@/lib/internalAuth';
 
 export interface ContactItem {
   id: string;
@@ -12,14 +13,17 @@ export interface ContactItem {
   unreadCount?: number;
 }
 
-const BACKEND_URL = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL;
-const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY || 'gcYQtZJb6nADOf5ob5QK9S0WgYUmSAq3HynjfWTlg8gQ0W9jqn';
+const HAS_BACKEND_URL = Boolean(process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL);
 
 export async function GET(request: NextRequest) {
+  const auth = requireAdminSession(request, { allowAuditor: true });
+  if (auth.errorResponse) return auth.errorResponse;
+
   const config = getMetaConfig();
   const { searchParams } = new URL(request.url);
   const selectedPhoneNumberId = (searchParams.get('phoneNumberId') || '').trim();
   const isAuditor =
+    auth.session.isAuditorMode ||
     request.headers.get('x-auditor-mode') === 'true' ||
     searchParams.get('auditor') === 'true';
 
@@ -104,17 +108,15 @@ export async function GET(request: NextRequest) {
   // =========================================================================
 
   // 1. Se houver BACKEND_URL configurada nas variáveis de ambiente, consulta o backend dedicado
-  if (BACKEND_URL) {
+  if (HAS_BACKEND_URL) {
     try {
       const backendQuery =
         selectedPhoneNumberId && selectedPhoneNumberId !== 'all'
           ? `?phoneNumberId=${encodeURIComponent(selectedPhoneNumberId)}`
           : '';
-      const backendRes = await fetch(`${BACKEND_URL}/api/messages${backendQuery}`, {
-        headers: {
-          'x-api-key': INTERNAL_API_KEY,
-        },
-        cache: 'no-store',
+      const backendRes = await fetchBackendInternal(`/api/messages${backendQuery}`, {
+        method: 'GET',
+        actor: auth.session.email,
       });
 
       if (backendRes.ok) {
@@ -270,6 +272,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = requireAdminSession(request, { allowAuditor: true });
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const { to, text, isSimulatedInbound, isAuditorMode } = body;
@@ -284,6 +289,7 @@ export async function POST(request: NextRequest) {
 
     const cleanPhone = String(to || '').replace(/\D/g, '');
     const isAuditor =
+      auth.session.isAuditorMode ||
       isAuditorMode === true ||
       request.headers.get('x-auditor-mode') === 'true' ||
       cleanPhone === '5511999998888' ||
@@ -343,14 +349,11 @@ export async function POST(request: NextRequest) {
     // =========================================================================
 
     // 1. Se houver BACKEND_URL configurada nas variáveis de ambiente, dispara pelo backend dedicado
-    if (BACKEND_URL) {
+    if (HAS_BACKEND_URL) {
       try {
-        const backendRes = await fetch(`${BACKEND_URL}/api/messages/send`, {
+        const backendRes = await fetchBackendInternal('/api/messages/send', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': INTERNAL_API_KEY,
-          },
+          actor: auth.session.email,
           body: JSON.stringify(body),
         });
 

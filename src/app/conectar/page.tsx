@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -20,6 +20,10 @@ import {
   launchWhatsAppEmbeddedSignup,
   loginWithFacebook,
 } from '@/lib/facebookSdk';
+import {
+  DpopSessionHandle,
+  exchangeConnectTicketWithDpop,
+} from '@/lib/dpopClient';
 
 interface HubProjectInfo {
   id: string;
@@ -56,8 +60,66 @@ function ConectarHubContent() {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [dpopSessionActive, setDpopSessionActive] = useState(false);
+  const dpopRef = useRef<DpopSessionHandle | null>(null);
+  const stopMonitorRef = useRef<(() => void) | null>(null);
 
-  const isPreAuthenticated = Boolean(initialToken && project);
+  const isPreAuthenticated = Boolean((initialToken || dpopSessionActive) && project);
+
+  const handleForcedLogout = (reason: string, code: string) => {
+    stopMonitorRef.current?.();
+    stopMonitorRef.current = null;
+    dpopRef.current = null;
+    setDpopSessionActive(false);
+    setProject(null);
+    setSuccessMsg('');
+    setError(
+      code === 'SESSION_REVOKED_CONCURRENT_ACCESS' || code === 'SESSION_COMPROMISED'
+        ? 'Sessão encerrada por segurança: foi detectado um acesso simultâneo com a mesma credencial. Solicite um novo link de conexão.'
+        : `Sessão encerrada (${reason}). Solicite um novo link de conexão.`
+    );
+    notifyOpener({ type: 'AUTOMATAS_SESSION_REVOKED', code, reason });
+  };
+
+  const buildConnectHeaders = async (method: 'GET' | 'POST'): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {};
+    if (method === 'POST') headers['Content-Type'] = 'application/json';
+    if (dpopRef.current) {
+      headers['x-dpop'] = await dpopRef.current.signProof(method);
+    }
+    return headers;
+  };
+
+  const validarComSessaoDpop = async () => {
+    setLoadingProject(true);
+    setError('');
+    try {
+      const headers = await buildConnectHeaders('GET');
+      const resp = await fetch('/api/hub/connect', { headers });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        if (
+          data?.code === 'SESSION_REVOKED_CONCURRENT_ACCESS' ||
+          data?.code === 'SESSION_COMPROMISED'
+        ) {
+          handleForcedLogout(data.error || 'CONCURRENT_ACCESS', data.code);
+          return;
+        }
+        setProject(null);
+        setError(data.error || 'Sessão de conexão inválida ou expirada.');
+        return;
+      }
+      setProject(data.project);
+      setAuthKind(data.authKind || 'project_jwt');
+      if (data.appId) setAppId(data.appId);
+      if (data.configId) setConfigId(data.configId);
+      if (data.instagramConfigId) setInstagramConfigId(data.instagramConfigId);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erro ao validar sessão segura no Hub.');
+    } finally {
+      setLoadingProject(false);
+    }
+  };
 
   const validarProjeto = async (credToValidate: string) => {
     const clean = credToValidate.trim();
@@ -89,15 +151,62 @@ function ConectarHubContent() {
   };
 
   useEffect(() => {
+    // 1. Prioriza One-Time Ticket no hash fragment (#ticket=ctk_...) — nunca trafega em query string/logs
+    let hashTicket = '';
+    if (typeof window !== 'undefined' && window.location.hash) {
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      hashTicket = (hashParams.get('ticket') || '').trim();
+    }
+    const queryTicket = (searchParams.get('ticket') || '').trim();
+    const ticket = hashTicket || queryTicket;
+
+    if (ticket && ticket.startsWith('ctk_')) {
+      // Remove imediatamente o ticket da barra de endereços
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      setLoadingProject(true);
+      setError('');
+      exchangeConnectTicketWithDpop(ticket)
+        .then(async ({ handle }) => {
+          dpopRef.current = handle;
+          setDpopSessionActive(true);
+          stopMonitorRef.current?.();
+          stopMonitorRef.current = handle.startMonitoring(handleForcedLogout);
+          await validarComSessaoDpop();
+        })
+        .catch((err: unknown) => {
+          setProject(null);
+          setDpopSessionActive(false);
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Ticket de conexão inválido, expirado ou já utilizado.'
+          );
+          setLoadingProject(false);
+        });
+      return () => {
+        stopMonitorRef.current?.();
+      };
+    }
+
+    // 2. Fallback compatível com token/apiKey legado
     if (initialToken) {
       validarProjeto(initialToken);
     }
-  }, [initialToken]);
+    return () => {
+      stopMonitorRef.current?.();
+    };
+  }, [initialToken, searchParams]);
 
   const notifyOpener = (payload: Record<string, unknown>) => {
     try {
       if (window.opener && !window.opener.closed) {
-        window.opener.postMessage(payload, returnOrigin || '*');
+        const targetOrigin =
+        returnOrigin || (typeof window !== 'undefined' ? window.location.origin : '');
+      if (targetOrigin) {
+        window.opener.postMessage(payload, targetOrigin);
+      }
       }
     } catch {
       try {
@@ -107,8 +216,8 @@ function ConectarHubContent() {
   };
 
   const handleConectarWhatsApp = async () => {
-    if (!project || !credential.trim()) {
-      setError('Valide a chave JWT ou API Key do projeto antes de conectar.');
+    if (!project || (!credential.trim() && !dpopSessionActive)) {
+      setError('Valide a chave JWT, Ticket ou API Key do projeto antes de conectar.');
       return;
     }
     if (!appId.trim()) {
@@ -134,9 +243,9 @@ function ConectarHubContent() {
         const profile = await getFacebookUserProfile();
         const saveRes = await fetch('/api/hub/connect', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: await buildConnectHeaders('POST'),
           body: JSON.stringify({
-            token: credential.trim(),
+            ...(dpopSessionActive ? {} : { token: credential.trim() }),
             channel: 'whatsapp',
             authType: 'facebook_login',
             userId: profile?.id || fbRes.authResponse.userID,
@@ -149,6 +258,13 @@ function ConectarHubContent() {
         });
         const saveData = await saveRes.json();
         if (!saveRes.ok || !saveData.success) {
+          if (
+            saveData?.code === 'SESSION_REVOKED_CONCURRENT_ACCESS' ||
+            saveData?.code === 'SESSION_COMPROMISED'
+          ) {
+            handleForcedLogout(saveData.error || 'CONCURRENT_ACCESS', saveData.code);
+            return;
+          }
           setError(saveData.error || 'Falha ao vincular número no Hub.');
           return;
         }
@@ -185,9 +301,9 @@ function ConectarHubContent() {
 
       const saveRes = await fetch('/api/hub/connect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await buildConnectHeaders('POST'),
         body: JSON.stringify({
-          token: credential.trim(),
+          ...(dpopSessionActive ? {} : { token: credential.trim() }),
           channel: 'whatsapp',
           authType: 'embedded_signup',
           userId: profile?.id || res.authResponse.userID,
@@ -206,6 +322,13 @@ function ConectarHubContent() {
 
       const saveData = await saveRes.json();
       if (!saveRes.ok || !saveData.success) {
+        if (
+          saveData?.code === 'SESSION_REVOKED_CONCURRENT_ACCESS' ||
+          saveData?.code === 'SESSION_COMPROMISED'
+        ) {
+          handleForcedLogout(saveData.error || 'CONCURRENT_ACCESS', saveData.code);
+          return;
+        }
         setError(saveData.error || 'Falha ao vincular conta no Hub.');
         return;
       }
@@ -225,8 +348,8 @@ function ConectarHubContent() {
   };
 
   const handleConectarInstagram = async () => {
-    if (!project || !credential.trim()) {
-      setError('Valide a chave JWT ou API Key do projeto antes de conectar.');
+    if (!project || (!credential.trim() && !dpopSessionActive)) {
+      setError('Valide a chave JWT, Ticket ou API Key do projeto antes de conectar.');
       return;
     }
     if (!appId.trim()) {
@@ -248,9 +371,9 @@ function ConectarHubContent() {
 
       const saveRes = await fetch('/api/hub/connect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await buildConnectHeaders('POST'),
         body: JSON.stringify({
-          token: credential.trim(),
+          ...(dpopSessionActive ? {} : { token: credential.trim() }),
           channel: 'instagram',
           authType: 'unified_login',
           code: res.authResponse.code,
@@ -259,6 +382,13 @@ function ConectarHubContent() {
       });
       const saveData = await saveRes.json();
       if (!saveRes.ok || !saveData.success) {
+        if (
+          saveData?.code === 'SESSION_REVOKED_CONCURRENT_ACCESS' ||
+          saveData?.code === 'SESSION_COMPROMISED'
+        ) {
+          handleForcedLogout(saveData.error || 'CONCURRENT_ACCESS', saveData.code);
+          return;
+        }
         setError(saveData.error || 'Falha ao vincular conta Instagram no Hub.');
         return;
       }
