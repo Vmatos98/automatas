@@ -15,6 +15,7 @@ const ALLOWED_FISCAL_ROOTS = new Set([
   'emitters',
   'documents',
   'nfse',
+  'tax-calculator',
 ]);
 
 async function proxyRequest(

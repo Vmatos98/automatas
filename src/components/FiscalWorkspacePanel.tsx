@@ -103,6 +103,8 @@ const EMPTY_EMITTER_FORM = {
   ibgeCityCode: '',
   cscIdHomologation: '',
   cscTokenHomologation: '',
+  cscIdProduction: '',
+  cscTokenProduction: '',
 };
 
 /**
@@ -193,13 +195,17 @@ export default function FiscalWorkspacePanel({
   const [showNewEmitter, setShowNewEmitter] = useState(false);
   const [emitterForm, setEmitterForm] = useState({ ...EMPTY_EMITTER_FORM });
 
-  // Edição rápida de emitente (IM, IE, CNAE, Ambiente)
+  // Edição rápida de emitente (IM, IE, CNAE, Ambiente, CSC)
   const [editingEmitterId, setEditingEmitterId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     stateRegistration: '',
     municipalRegistration: '',
     cnae: '',
     environment: 'Homologation',
+    cscIdHomologation: '',
+    cscTokenHomologation: '',
+    cscIdProduction: '',
+    cscTokenProduction: '',
   });
 
   // Upload certificado por emitente
@@ -458,6 +464,8 @@ export default function FiscalWorkspacePanel({
           cnae: emitterForm.cnae || null,
           cscIdHomologation: emitterForm.cscIdHomologation || null,
           cscTokenHomologation: emitterForm.cscTokenHomologation || null,
+          cscIdProduction: emitterForm.cscIdProduction || null,
+          cscTokenProduction: emitterForm.cscTokenProduction || null,
           municipalRegistration: emitterForm.municipalRegistration || null,
           tradeName: emitterForm.tradeName || null,
         }),
@@ -489,6 +497,10 @@ export default function FiscalWorkspacePanel({
           municipalRegistration: editForm.municipalRegistration,
           cnae: editForm.cnae,
           environment: editForm.environment,
+          ...(editForm.cscIdHomologation.trim() ? { cscIdHomologation: editForm.cscIdHomologation.trim() } : {}),
+          ...(editForm.cscTokenHomologation.trim() ? { cscTokenHomologation: editForm.cscTokenHomologation.trim() } : {}),
+          ...(editForm.cscIdProduction.trim() ? { cscIdProduction: editForm.cscIdProduction.trim() } : {}),
+          ...(editForm.cscTokenProduction.trim() ? { cscTokenProduction: editForm.cscTokenProduction.trim() } : {}),
         }),
       });
       const data = await resp.json();
@@ -587,7 +599,9 @@ export default function FiscalWorkspacePanel({
     setError('');
     setNotice('');
     try {
-      const idemKey = `demo-${Date.now()}`;
+      const selectedEmitter = emitters.find((em) => em.id === testEmitterId);
+      const isProdEmitter = selectedEmitter?.environment === 'Production';
+      const idemKey = `${isProdEmitter ? 'prod' : 'demo'}-${Date.now()}`;
 
       let resp: Response;
       if (testModel === 'NFSe') {
@@ -1154,7 +1168,7 @@ curl -X POST "${fiscalStatus.fiscalApiBaseUrl}/api/v1/documents" \\
                   </div>
                 </div>
 
-                {/* Linha 6: CSC NFC-e (opcional) */}
+                {/* Linha 6: CSC NFC-e (Homologação e Produção) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <LabeledInput
                     label="CSC ID Homologação (NFC-e)"
@@ -1165,6 +1179,16 @@ curl -X POST "${fiscalStatus.fiscalApiBaseUrl}/api/v1/documents" \\
                     label="CSC Token Homologação (NFC-e)"
                     value={emitterForm.cscTokenHomologation}
                     onChange={(v) => setEmitterForm({ ...emitterForm, cscTokenHomologation: v })}
+                  />
+                  <LabeledInput
+                    label="CSC ID Produção (NFC-e)"
+                    value={emitterForm.cscIdProduction}
+                    onChange={(v) => setEmitterForm({ ...emitterForm, cscIdProduction: v })}
+                  />
+                  <LabeledInput
+                    label="CSC Token Produção (NFC-e)"
+                    value={emitterForm.cscTokenProduction}
+                    onChange={(v) => setEmitterForm({ ...emitterForm, cscTokenProduction: v })}
                   />
                 </div>
 
@@ -1228,6 +1252,16 @@ curl -X POST "${fiscalStatus.fiscalApiBaseUrl}/api/v1/documents" \\
                       <span className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300">
                         {em.taxRegime}
                       </span>
+                      {em.hasCscHomologation && (
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-950/30 border border-amber-500/30 text-amber-300">
+                          CSC Homolog OK
+                        </span>
+                      )}
+                      {em.hasCscProduction && (
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-950/30 border border-emerald-500/30 text-emerald-300">
+                          CSC Prod OK
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1240,12 +1274,16 @@ curl -X POST "${fiscalStatus.fiscalApiBaseUrl}/api/v1/documents" \\
                               municipalRegistration: em.municipalRegistration || '',
                               cnae: em.cnae || '',
                               environment: em.environment || 'Homologation',
+                              cscIdHomologation: '',
+                              cscTokenHomologation: '',
+                              cscIdProduction: '',
+                              cscTokenProduction: '',
                             });
                           }
                         }}
                         className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
                       >
-                        {editingEmitterId === em.id ? 'Fechar edição' : 'Editar IE/IM/CNAE'}
+                        {editingEmitterId === em.id ? 'Fechar edição' : 'Editar IE/IM/CSC'}
                       </button>
                       {em.hasCertificate && (
                         <button
@@ -1296,6 +1334,30 @@ curl -X POST "${fiscalStatus.fiscalApiBaseUrl}/api/v1/documents" \\
                             <option value="Production">Produção</option>
                           </select>
                         </div>
+                        <LabeledInput
+                          label="CSC ID Homologação (NFC-e)"
+                          placeholder={em.hasCscHomologation ? 'CSC Homolog configurado (preencha p/ alterar)' : 'CSC ID Homologação'}
+                          value={editForm.cscIdHomologation}
+                          onChange={(v) => setEditForm({ ...editForm, cscIdHomologation: v })}
+                        />
+                        <LabeledInput
+                          label="CSC Token Homologação (NFC-e)"
+                          placeholder={em.hasCscHomologation ? 'Token Homolog configurado (preencha p/ alterar)' : 'CSC Token Homologação'}
+                          value={editForm.cscTokenHomologation}
+                          onChange={(v) => setEditForm({ ...editForm, cscTokenHomologation: v })}
+                        />
+                        <LabeledInput
+                          label="CSC ID Produção (NFC-e)"
+                          placeholder={em.hasCscProduction ? 'CSC Produção configurado (preencha p/ alterar)' : 'CSC ID Produção'}
+                          value={editForm.cscIdProduction}
+                          onChange={(v) => setEditForm({ ...editForm, cscIdProduction: v })}
+                        />
+                        <LabeledInput
+                          label="CSC Token Produção (NFC-e)"
+                          placeholder={em.hasCscProduction ? 'Token Produção configurado (preencha p/ alterar)' : 'CSC Token Produção'}
+                          value={editForm.cscTokenProduction}
+                          onChange={(v) => setEditForm({ ...editForm, cscTokenProduction: v })}
+                        />
                         <div className="sm:col-span-2 flex justify-end">
                           <button
                             type="button"
@@ -1355,9 +1417,24 @@ curl -X POST "${fiscalStatus.fiscalApiBaseUrl}/api/v1/documents" \\
               onSubmit={handleIssueTest}
               className="lg:col-span-5 rounded-3xl border border-slate-800 bg-slate-900/50 p-5 space-y-3"
             >
-              <div className="flex items-center gap-2">
-                <Send className="w-4 h-4 text-emerald-400" />
-                <h3 className="text-sm font-bold text-white">Emissão Rápida (Homologação / Teste)</h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Send className="w-4 h-4 text-emerald-400" />
+                  <h3 className="text-sm font-bold text-white">Emissão Rápida</h3>
+                </div>
+                {(() => {
+                  const sel = emitters.find((em) => em.id === testEmitterId);
+                  if (!sel) return null;
+                  return sel.environment === 'Production' ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-950/60 border border-red-500/40 text-red-300">
+                      PRODUÇÃO (VALOR FISCAL REAL)
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-950/50 border border-amber-500/30 text-amber-300">
+                      HOMOLOGAÇÃO
+                    </span>
+                  );
+                })()}
               </div>
 
               <div className="space-y-3 text-xs">
